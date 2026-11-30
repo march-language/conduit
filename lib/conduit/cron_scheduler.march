@@ -3,7 +3,7 @@ mod Conduit.CronScheduler do
   needs IO.Clock
   doc "Start the cron scheduler as a background task."
   fn start(storage : s, tick_interval_ms : Int) : Task(()) do
-    task_spawn(fn _ -> scheduler_loop(storage, tick_interval_ms))
+    Authority.must(Task.async(fn () -> scheduler_loop(storage, tick_interval_ms)))
   end
 
   pfn scheduler_loop(storage : s, tick_interval_ms : Int) : () do
@@ -84,7 +84,7 @@ mod Conduit.CronScheduler do
     -- [0, jitter_ms].  Prevents thundering-herd when many crons fire at the same second.
     let jitter = match sched.jitter_ms do
       None    -> 0
-      Some(j) -> if j > 0 do Random.int(0, j) else 0 end
+      Some(j) -> if j > 0 do Authority.must(Random.int(0, j)) else 0 end
     end
 
     let enqueue_result = if jitter > 0 do
@@ -100,7 +100,7 @@ mod Conduit.CronScheduler do
         -- Compute next_run_at in the cron's configured timezone, then convert
         -- the result back to UTC for storage.
         let offset_s  = timezone_offset_s(sched.timezone)
-        let now_local = DateTime.from_timestamp(DateTime.now() + offset_s)
+        let now_local = DateTime.from_timestamp(Authority.must(DateTime.now()) + offset_s)
         let next = match Conduit.CronParser.next_run(sched.schedule, now_local) do
           Ok(t)  -> Some(DateTime.from_timestamp(DateTime.to_timestamp(t) - offset_s))
           Err(e) ->
@@ -126,7 +126,7 @@ mod Conduit.CronScheduler do
     -- Compute the first next_run_at in the cron's configured timezone, then
     -- convert back to UTC so the scheduler fires at the correct wall-clock time.
     let offset_s  = timezone_offset_s(config.timezone)
-    let now_local = DateTime.from_timestamp(DateTime.now() + offset_s)
+    let now_local = DateTime.from_timestamp(Authority.must(DateTime.now()) + offset_s)
     let next = match Conduit.CronParser.next_run(config.schedule, now_local) do
       Ok(t)  -> Some(DateTime.from_timestamp(DateTime.to_timestamp(t) - offset_s))
       Err(_) -> None

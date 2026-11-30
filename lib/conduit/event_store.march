@@ -1,20 +1,20 @@
 mod Conduit.EventStore do
   needs IO.Mut
   doc "The Vault(String) table used for replay state (mode + cached event payloads)."
-  fn replay_str_key(workflow_id : String) do
+  fn replay_str_key(workflow_id : String) : Vault(String) do
     let name = "conduit_wf_replay_str_" ++ workflow_id
-    match Vault.whereis(name) do
+    match Authority.must(Vault.whereis(name)) do
       Some(tbl) -> tbl
-      None      -> Vault.new(name)
+      None      -> Authority.must(Vault.new(name))
     end
   end
 
   doc "The Vault(Int) table used for replay state (cursor / event_count / next_seq)."
-  fn replay_int_key(workflow_id : String) do
+  fn replay_int_key(workflow_id : String) : Vault(Int) do
     let name = "conduit_wf_replay_int_" ++ workflow_id
-    match Vault.whereis(name) do
+    match Authority.must(Vault.whereis(name)) do
       Some(tbl) -> tbl
-      None      -> Vault.new(name)
+      None      -> Authority.must(Vault.new(name))
     end
   end
 

@@ -24,14 +24,14 @@ mod Conduit.Pruner do
   Returns the task handle.  Keep it alive for the lifetime of the node.
   """
   fn start(storage : s, retention : Conduit.RetentionConfig) : Task(()) do
-    task_spawn(fn _ -> ppruner_loop(storage, retention, 0))
+    Authority.must(Task.async(fn () -> ppruner_loop(storage, retention, 0)))
   end
 
   -- Wall-clock guard: even if sleep_ms spins on an idle system, the DB work
   -- only executes once per prune_interval_ms of real elapsed time.
   pfn ppruner_loop(storage : s, retention : Conduit.RetentionConfig, last_tick_s : Int) : () do
     Conduit.Time.sleep_ms(retention.prune_interval_ms)
-    let now_s = DateTime.now()
+    let now_s = Authority.must(DateTime.now())
     let interval_s = int_div(retention.prune_interval_ms, 1000)
     if now_s - last_tick_s >= interval_s do
       ptick(storage, retention, now_s)

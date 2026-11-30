@@ -61,7 +61,9 @@ mod Conduit.Telemetry do
 
   -- ── Handler registry ────────────────────────────────────────────────────────
 
-  pfn ptable() do Vault.new("conduit_telemetry_handlers") end
+  pfn ptable() : Vault(ConduitTelemetryEvent -> ()) do
+    Authority.must(Vault.new("conduit_telemetry_handlers"))
+  end
 
   doc """
   Register a telemetry handler function under `name`.

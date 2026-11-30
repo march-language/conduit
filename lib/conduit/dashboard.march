@@ -1,5 +1,6 @@
 mod Conduit.Dashboard do
   needs IO.Spawn
+  needs IO.NetListen
   needs IO.Clock
   -- Aggregated queue statistics for the dashboard overview.
   type QueueSummary = {
@@ -43,13 +44,14 @@ mod Conduit.Dashboard do
   """
   fn start_standalone(port : Int, storage, auth) : Task(()) do
     let base_path = "/conduit"
-    task_spawn(fn _ -> prun_server(port, storage, auth, base_path))
+    Authority.must(Task.async(fn () -> prun_server(port, storage, auth, base_path)))
   end
 
   pfn prun_server(port : Int, storage, auth, base_path : String) : () do
     HttpServer.new(port)
     |> HttpServer.plug(fn conn -> Conduit.Dashboard.Router.handle(storage, auth, base_path, conn))
     |> HttpServer.listen()
+    |> Authority.must()
   end
 
   doc """

@@ -62,7 +62,7 @@ mod Conduit.WorkflowRunner do
     -- Check timeout.
     let timed_out = match row.timeout_at do
       None    -> false
-      Some(t) -> DateTime.now() >= DateTime.to_timestamp(t)
+      Some(t) -> Authority.must(DateTime.now()) >= DateTime.to_timestamp(t)
     end
     if timed_out do
       let _ = pmark_status(storage, workflow_id, "timed_out", None, Some("Workflow exceeded timeout"))

@@ -112,7 +112,7 @@ mod Conduit.Dashboard.Html do
   when the DateTime is in the future.
   """
   fn relative_time(dt : DateTime) : String do
-    let now    = DateTime.now()
+    let now    = Authority.must(DateTime.now())
     let then_s = DateTime.to_timestamp(dt)
     let delta  = now - then_s
     let abs_str = DateTime.format(dt, "%Y-%m-%d %H:%M:%S")

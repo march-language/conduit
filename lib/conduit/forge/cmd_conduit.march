@@ -11,6 +11,8 @@
 
 mod Forge.CmdConduit do
   needs IO.Console
+  needs IO.FileRead
+  needs IO.FileWrite
 
 -- ---- Constants ----
 
@@ -25,11 +27,11 @@ end
 doc "forge conduit.gen.migrations — copy Conduit migrations to priv/migrations/."
 fn gen_migrations(dest_dir) do
   let src = source_dir()
-  if !Dir.exists(src) do
+  if !Authority.must(Dir.exists(src)) do
     Err("Conduit migration source not found: " ++ src ++ ". Is conduit listed as a dependency?")
   else
-    let _ = Dir.mkdir_p(dest_dir)
-    match Dir.list(src) do
+    let _ = Authority.must(Dir.mkdir_p(dest_dir))
+    match Authority.must(Dir.list(src)) do
     Err(e)    -> Err("cannot list " ++ src ++ ": " ++ to_string(e))
     Ok(names) -> do
       let march_files = filter_march_files(names)
@@ -58,14 +60,14 @@ pfn copy_files(names, src_dir, dest_dir, copied) do
   Cons(name, rest)  -> do
     let src_path  = Path.join(src_dir, name)
     let dest_path = Path.join(dest_dir, name)
-    if File.exists(dest_path) do
+    if Authority.must(File.exists(dest_path)) do
       println("  skip  " ++ name ++ " (already exists)")
       copy_files(rest, src_dir, dest_dir, copied)
     else
-      match File.read(src_path) do
+      match Authority.must(File.read(src_path)) do
       Err(e) -> Err("cannot read " ++ src_path ++ ": " ++ to_string(e))
       Ok(content) ->
-        match File.write(dest_path, content) do
+        match Authority.must(File.write(dest_path, content)) do
         Err(e) -> Err("cannot write " ++ dest_path ++ ": " ++ to_string(e))
         Ok(_)  -> do
           println("  create " ++ dest_path)

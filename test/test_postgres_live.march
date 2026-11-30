@@ -8,6 +8,7 @@
 --   psql -d conduit_test -f priv/migrations/001_conduit_schema.sql
 mod ConduitPostgresLiveTest do
   needs IO.Clock
+  needs IO.Mut
   needs IO.Process
   needs IO.NetConnect
   needs IO.Random
@@ -16,7 +17,7 @@ mod ConduitPostgresLiveTest do
   use Conduit
   import Connection
 
-  pfn puser() : String do Env.get("USER", "postgres") end
+  pfn puser() : String do Authority.must(Env.get("USER", "postgres")) end
 
   pfn pstore() do
     Conduit.Storage.Postgres.local(puser(), "conduit_test")
@@ -38,7 +39,7 @@ mod ConduitPostgresLiveTest do
   -- Build a pending JobRow with sensible defaults.  `run_offset` shifts run_at
   -- relative to now (seconds); negative = already runnable.
   pfn pmk_job(id : String, queue : String, priority : Int, run_offset : Int) : Conduit.JobRow do
-    let now = DateTime.now()
+    let now = Authority.must(DateTime.now())
     {
       id: id, queue: queue, job_type: "TestJob", payload: "{}",
       status: "pending", attempt: 0, max_attempts: 3, priority: priority,
@@ -57,7 +58,7 @@ mod ConduitPostgresLiveTest do
       id: id, job_type: "CronJob", schedule: "* * * * *", timezone: "UTC",
       queue: "default", payload: "{}", overlap: "skip", enabled: true,
       last_run_at: None, last_job_id: None,
-      next_run_at: Some(DateTime.from_timestamp(DateTime.now() + next_offset)),
+      next_run_at: Some(DateTime.from_timestamp(Authority.must(DateTime.now()) + next_offset)),
       tags: Nil, jitter_ms: None
     }
   end
@@ -67,7 +68,7 @@ mod ConduitPostgresLiveTest do
     {
       id: id, workflow_type: "TestWf", parent_id: None, input: "{}",
       output: None, status: "running",
-      started_at: DateTime.from_timestamp(DateTime.now()),
+      started_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
       completed_at: None, timeout_at: None, error: None, error_at: None,
       tags: Nil, meta: "{}"
     }
@@ -77,7 +78,7 @@ mod ConduitPostgresLiveTest do
   pfn pmk_signal(wf_id : String, stype : String) : Conduit.WorkflowSignal do
     {
       id: 0, workflow_id: wf_id, signal_type: stype, payload: "{}",
-      status: "pending", sent_at: DateTime.from_timestamp(DateTime.now()),
+      status: "pending", sent_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
       delivered_at: None, expires_at: None, sent_by: None
     }
   end
@@ -87,8 +88,8 @@ mod ConduitPostgresLiveTest do
     {
       id: id, hostname: "host1", pid: 4321,
       queues: Cons("default", Nil), pool_size: 4,
-      started_at: DateTime.from_timestamp(DateTime.now()),
-      last_seen_at: DateTime.from_timestamp(DateTime.now() + last_seen_offset),
+      started_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
+      last_seen_at: DateTime.from_timestamp(Authority.must(DateTime.now()) + last_seen_offset),
       status: "running"
     }
   end
@@ -115,7 +116,7 @@ mod ConduitPostgresLiveTest do
       id: id, job_id: job_id, queue: "default", job_type: "TestJob",
       payload: "{}", errors: Cons("boom", Nil), attempts: 3,
       first_attempted_at: None, last_attempted_at: None,
-      discarded_at: DateTime.from_timestamp(DateTime.now()),
+      discarded_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
       reviewed: false, reviewed_by: None, reviewed_at: None, retry_count: 0
     }
   end
@@ -212,7 +213,7 @@ mod ConduitPostgresLiveTest do
         let store = pstore()
         let _ = Conduit.Storage.enqueue(store, pmk_job("j3", "default", 0, 0))
         let _ = Conduit.Storage.fetch_next(store, "default")
-        let past = DateTime.from_timestamp(DateTime.now() - 10)
+        let past = DateTime.from_timestamp(Authority.must(DateTime.now()) - 10)
         let _ = Conduit.Storage.schedule_retry(store, "j3", "boom", past)
         match Conduit.Storage.fetch_next(store, "default") do
           Ok(Some(job)) ->
@@ -243,7 +244,7 @@ mod ConduitPostgresLiveTest do
       Ok(_)  ->
         let store = pstore()
         let _ = Conduit.Storage.enqueue(store, pmk_job("j5", "default", 0, 0))
-        let now = DateTime.from_timestamp(DateTime.now())
+        let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
         let dl = {
           id: "dl5", job_id: "j5", queue: "default", job_type: "TestJob",
           payload: "{}", errors: Cons("boom", Nil), attempts: 3,
@@ -268,7 +269,7 @@ mod ConduitPostgresLiveTest do
       Ok(_)  ->
         let store = pstore()
         -- A job stuck 'running' with a heartbeat from an hour ago.
-        let old  = DateTime.from_timestamp(DateTime.now() - 3600)
+        let old  = DateTime.from_timestamp(Authority.must(DateTime.now()) - 3600)
         let base = pmk_job("j6", "default", 0, 0)
         let stuck = { base with status: "running", started_at: Some(old), heartbeat_at: Some(old) }
         let _ = Conduit.Storage.enqueue(store, stuck)
@@ -346,7 +347,7 @@ mod ConduitPostgresLiveTest do
       Ok(_)  ->
         let store = pstore()
         let _ = Conduit.Storage.cron_upsert(store, pmk_cron("m", -10))
-        let next = DateTime.from_timestamp(DateTime.now() + 60)
+        let next = DateTime.from_timestamp(Authority.must(DateTime.now()) + 60)
         let _ = Conduit.Storage.cron_mark_fired(store, "m", "job-123", Some(next))
         match Conduit.Storage.cron_load_by_id(store, "m") do
           Ok(Some(c)) ->
@@ -627,7 +628,7 @@ mod ConduitPostgresLiveTest do
       Err(_) -> ()
       Ok(_)  ->
         let store = pstore()
-        let old  = DateTime.from_timestamp(DateTime.now() - 3600)
+        let old  = DateTime.from_timestamp(Authority.must(DateTime.now()) - 3600)
         let base = pmk_job("orphan", "default", 0, 0)
         let stuck = { base with status: "running", started_at: Some(old), heartbeat_at: Some(old) }
         let _ = Conduit.Storage.enqueue(store, stuck)
@@ -908,7 +909,7 @@ mod ConduitPostgresLiveTest do
         let _ = Conduit.Storage.enqueue(store, j)
         let _ = Conduit.Storage.mark_running(store, "prj1", "w1")
         let _ = Conduit.Storage.mark_completed(store, "prj1")
-        match Conduit.Storage.prune_jobs(store, DateTime.now() + 1, 100) do
+        match Conduit.Storage.prune_jobs(store, Authority.must(DateTime.now()) + 1, 100) do
           Ok(n)  -> Test.assert_eq_int(n, 1, "one completed job pruned")
           Err(e) -> Test.assert_true(false, "prune_jobs errored: " ++ e)
         end
@@ -928,7 +929,7 @@ mod ConduitPostgresLiveTest do
         let _ = Conduit.Storage.enqueue(store, j)
         let _ = Conduit.Storage.mark_running(store, "prj2", "w2")
         let _ = Conduit.Storage.mark_completed(store, "prj2")
-        match Conduit.Storage.prune_jobs(store, DateTime.now() - 3600, 100) do
+        match Conduit.Storage.prune_jobs(store, Authority.must(DateTime.now()) - 3600, 100) do
           Ok(n)  -> Test.assert_eq_int(n, 0, "zero jobs pruned (not past cutoff)")
           Err(e) -> Test.assert_true(false, "prune_jobs errored: " ++ e)
         end
@@ -947,11 +948,11 @@ mod ConduitPostgresLiveTest do
           id: "dl-1", job_id: "prdl1", queue: "default", job_type: "TestJob",
           payload: "{}", errors: Cons("boom", Nil), attempts: 1,
           first_attempted_at: None, last_attempted_at: None,
-          discarded_at: DateTime.from_timestamp(DateTime.now()),
+          discarded_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
           reviewed: false, reviewed_by: None, reviewed_at: None, retry_count: 0
         }
         let _ = Conduit.Storage.move_to_dead_letter(store, dl)
-        match Conduit.Storage.prune_dead_letters(store, DateTime.now() + 1, 100) do
+        match Conduit.Storage.prune_dead_letters(store, Authority.must(DateTime.now()) + 1, 100) do
           Ok(n)  -> Test.assert_eq_int(n, 1, "one dead letter pruned")
           Err(e) -> Test.assert_true(false, "prune_dead_letters errored: " ++ e)
         end
@@ -968,7 +969,7 @@ mod ConduitPostgresLiveTest do
         let _ = Conduit.Storage.workflow_update_status(store, "prwf1", "completed", Some("{}"), None)
         let _ = Conduit.Storage.checkpoint_set(store, "prwf1", "step1", "42", 10)
         let _ = Conduit.Storage.event_append(store, "prwf1", 0, "checkpoint", "{\"v\":1}")
-        match Conduit.Storage.prune_workflows(store, DateTime.now() + 1, 100) do
+        match Conduit.Storage.prune_workflows(store, Authority.must(DateTime.now()) + 1, 100) do
           Ok(n)  -> Test.assert_eq_int(n, 1, "one workflow pruned")
           Err(e) -> Test.assert_true(false, "prune_workflows errored: " ++ e)
         end

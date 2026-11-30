@@ -40,7 +40,7 @@ mod Conduit.RateLimiter do
   """
   fn snooze_duration(rate : Int) : Int do
     let base_ms = if rate > 0 do int_div(1000, rate) else 1000 end
-    let jitter  = Random.int(0, 100)
+    let jitter  = Authority.must(Random.int(0, 100))
     base_ms + jitter
   end
 

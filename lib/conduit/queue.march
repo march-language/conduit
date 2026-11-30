@@ -30,8 +30,8 @@ mod Conduit.Queue do
   run_at: NOW().
   """
   fn enqueue(storage : s, job_type : String, payload : String, config : Conduit.JobConfig) : Result(String, String) do
-    let id  = uuid_v7(())
-    let now = DateTime.from_timestamp(DateTime.now())
+    let id  = UUID.to_string(Authority.must(UUID.v7()))
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let unique_key = punique_key(job_type, config.queue, payload, config)
     match punique_guard(storage, unique_key, config) do
       Err(e) -> Err(e)
@@ -82,8 +82,8 @@ mod Conduit.Queue do
   same unique job when `unique_for` is set.
   """
   fn enqueue_in(storage : s, job_type : String, payload : String, delay : Int, config : Conduit.JobConfig) : Result(String, String) do
-    let id     = uuid_v7(())
-    let now    = DateTime.from_timestamp(DateTime.now())
+    let id     = UUID.to_string(Authority.must(UUID.v7()))
+    let now    = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let run_at = DateTime.add_ms(now, delay)
     let unique_key = punique_key(job_type, config.queue, payload, config)
     match punique_guard(storage, unique_key, config) do
@@ -256,17 +256,17 @@ mod Conduit.Queue do
   -- ensuring the registry is process-global and idempotent. Split by element
   -- type (performer fn vs config) since Vault table handles are typed
   -- `Vault(v)` and cannot mix value types within one table.
-  pfn fn_registry_key() do
-    match Vault.whereis("conduit_performer_registry_fn") do
+  pfn fn_registry_key() : Vault(String -> Result((), Conduit.ConduitError)) do
+    match Authority.must(Vault.whereis("conduit_performer_registry_fn")) do
       Some(tbl) -> tbl
-      None      -> Vault.new("conduit_performer_registry_fn")
+      None      -> Authority.must(Vault.new("conduit_performer_registry_fn"))
     end
   end
 
-  pfn cfg_registry_key() do
-    match Vault.whereis("conduit_performer_registry_cfg") do
+  pfn cfg_registry_key() : Vault(Conduit.JobConfig) do
+    match Authority.must(Vault.whereis("conduit_performer_registry_cfg")) do
       Some(tbl) -> tbl
-      None      -> Vault.new("conduit_performer_registry_cfg")
+      None      -> Authority.must(Vault.new("conduit_performer_registry_cfg"))
     end
   end
 end
