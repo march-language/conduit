@@ -35,10 +35,10 @@ mod Conduit.Shutdown do
     Vault.set(pshutdown_tbl(), "draining", false)
   end
 
-  pfn pshutdown_tbl() do
-    match Vault.whereis("conduit_shutdown") do
+  pfn pshutdown_tbl() : Vault(Bool) do
+    match Authority.must(Vault.whereis("conduit_shutdown")) do
       Some(tbl) -> tbl
-      None      -> Vault.new("conduit_shutdown")
+      None      -> Authority.must(Vault.new("conduit_shutdown"))
     end
   end
 end

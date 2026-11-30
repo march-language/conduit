@@ -2,7 +2,7 @@ mod Conduit.DeadLetter do
   needs IO.Clock
   fn from_job(job : Conduit.JobRow, final_error : String) : Conduit.DeadLetter do
     {
-      id: uuid_v7(()),
+      id: UUID.to_string(Authority.must(UUID.v7())),
       job_id: job.id,
       queue: job.queue,
       job_type: job.job_type,
@@ -10,8 +10,8 @@ mod Conduit.DeadLetter do
       errors: List.append(job.errors, Cons(final_error, Nil)),
       attempts: job.attempt,
       first_attempted_at: job.started_at,
-      last_attempted_at: Some(DateTime.from_timestamp(DateTime.now())),
-      discarded_at: DateTime.from_timestamp(DateTime.now()),
+      last_attempted_at: Some(DateTime.from_timestamp(Authority.must(DateTime.now()))),
+      discarded_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
       reviewed: false,
       reviewed_by: None,
       reviewed_at: None,

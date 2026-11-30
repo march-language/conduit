@@ -35,9 +35,9 @@ mod Conduit.Worker do
     Logger.debug("conduit: start_workers queue=" ++ queue ++ " count=" ++ int_to_string(count))
     let workers = List.range(0, count - 1)
       |> List.map(fn _ ->
-        task_spawn(fn _ -> worker_loop(storage, queue, poll_interval_ms)))
-    let rescuer = task_spawn(fn _ ->
-      rescue_loop(storage, poll_interval_ms * 10))
+        Authority.must(Task.async(fn () -> worker_loop(storage, queue, poll_interval_ms))))
+    let rescuer = Authority.must(Task.async(fn () ->
+      rescue_loop(storage, poll_interval_ms * 10)))
     List.append(workers, Cons(rescuer, Nil))
   end
 
@@ -91,7 +91,7 @@ mod Conduit.Worker do
   --   6. Signal the heartbeat to stop, then route the result.
   pfn execute(storage : s, job : Conduit.JobRow) : () do
     Logger.debug("conduit: execute job.id=" ++ job.id ++ " job_type=" ++ job.job_type)
-    let worker_id : String = uuid_v7(())
+    let worker_id : String = UUID.to_string(Authority.must(UUID.v7()))
     Logger.debug("conduit: execute: calling mark_running job.id=" ++ job.id)
     match Conduit.Storage.mark_running(storage, job.id, worker_id) do
       Err(e) ->
@@ -110,7 +110,7 @@ mod Conduit.Worker do
         let expired = match config.discard_after do
           None             -> false
           Some(max_age_ms) ->
-            let age_ms = (DateTime.now() - DateTime.to_timestamp(job.inserted_at)) * 1000
+            let age_ms = (Authority.must(DateTime.now()) - DateTime.to_timestamp(job.inserted_at)) * 1000
             age_ms > max_age_ms
         end
 
@@ -118,7 +118,7 @@ mod Conduit.Worker do
           Logger.info("conduit: discarding expired job " ++ job.id ++ " (" ++ job.job_type ++ "): exceeded discard_after")
           handle_result(storage, job, next_attempt, config,
             Err(Conduit.ConduitError.Discard("expired: job age exceeds discard_after")),
-            DateTime.now())
+            Authority.must(DateTime.now()))
         else
 
         -- Heartbeat interval: one third of the job timeout, minimum 5s.
@@ -129,11 +129,11 @@ mod Conduit.Worker do
         -- Create a per-job stop flag so we can terminate the heartbeat task
         -- without calling task_await_unwrap (which would block forever on an
         -- infinite loop).
-        let hb_flags = Vault.new("conduit_hb_flags")
+        let hb_flags : Vault(Bool) = Authority.must(Vault.new("conduit_hb_flags"))
         Vault.set(hb_flags, job.id, false)
 
-        let hb_task = task_spawn(fn _ ->
-          heartbeat_loop(storage, job.id, heartbeat_interval_ms, hb_flags))
+        let hb_task = Authority.must(Task.async(fn () ->
+          heartbeat_loop(storage, job.id, heartbeat_interval_ms, hb_flags)))
         Logger.debug("conduit: execute: heartbeat task spawned")
 
         -- Notify handlers that execution is beginning.
@@ -141,7 +141,7 @@ mod Conduit.Worker do
           Conduit.Telemetry.JobStarted(job.id, job.job_type, worker_id, next_attempt))
 
         -- Capture wall-clock start so handle_result can compute duration_ms.
-        let started_at_s = DateTime.now()
+        let started_at_s = Authority.must(DateTime.now())
 
         -- Rate limit check: if configured, try to acquire a token.
         let rate_ok = match config.rate_limit do
@@ -199,7 +199,7 @@ mod Conduit.Worker do
       Ok(_) ->
         match Conduit.Storage.mark_completed(storage, job.id) do
           Ok(_)  ->
-            let duration_ms = (DateTime.now() - started_at_s) * 1000
+            let duration_ms = (Authority.must(DateTime.now()) - started_at_s) * 1000
             Conduit.Telemetry.dispatch(
               Conduit.Telemetry.JobCompleted(job.id, duration_ms))
             -- Release unique key on successful completion.
@@ -219,7 +219,7 @@ mod Conduit.Worker do
         phandle_discard(storage, job, config, msg)
 
       Err(Snooze(dur)) ->
-        let wake_at = DateTime.add_ms(DateTime.from_timestamp(DateTime.now()), dur)
+        let wake_at = DateTime.add_ms(DateTime.from_timestamp(Authority.must(DateTime.now())), dur)
         match Conduit.Storage.mark_snoozed(storage, job.id, wake_at) do
           Ok(_)  ->
             Conduit.Telemetry.dispatch(
@@ -246,9 +246,9 @@ mod Conduit.Worker do
       -- Random.int uses the global PRNG (not time-seeded), so concurrent retries
       -- get independent jitter values even if they run in the same millisecond.
       let base_delay  = Conduit.Backoff.delay(config.backoff, attempt)
-      let jitter_ms   = Random.int(0, 1000)
+      let jitter_ms   = Authority.must(Random.int(0, 1000))
       let run_at      = DateTime.add_ms(
-                          DateTime.add_ms(DateTime.from_timestamp(DateTime.now()), base_delay),
+                          DateTime.add_ms(DateTime.from_timestamp(Authority.must(DateTime.now())), base_delay),
                           jitter_ms
                         )
       Logger.debug("conduit: scheduling retry for " ++ job.id ++ " at attempt " ++ int_to_string(attempt + 1))

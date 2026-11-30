@@ -9,6 +9,7 @@
 -- Run with: forge test test/test_properties.march
 
 mod ConduitPropertyTest do
+  needs IO.Mut
   use Test
 
   -- ─────────────────────────────────────────────────────────────────────────

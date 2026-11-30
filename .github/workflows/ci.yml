@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-24.04]
+        os: [macos-15, ubuntu-24.04]
 
     runs-on: ${{ matrix.os }}
 
@@ -21,7 +21,16 @@ jobs:
       - name: Set up March
         uses: march-language/setup-march@main
         with:
-          march-version: v0.7.0
+          march-version: v0.8.0
+
+      # setup-march builds into ~/.local/march, but forge looks for the
+      # .march-version pin under ~/.march/versions and, finding nothing,
+      # downloads it through the unauthenticated GitHub API, which rate-limits
+      # shared macOS runners (HTTP 403). Point forge at the build we have.
+      - name: Register the toolchain for the .march-version pin
+        run: |
+          mkdir -p "$HOME/.march/versions"
+          ln -sfn "$HOME/.local/march" "$HOME/.march/versions/$(cat .march-version)"
 
       # march compiles generated IR by calling bare `clang` from PATH. On macOS
       # that is the runner's system clang, which rejects `memory(none)` (march

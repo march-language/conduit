@@ -49,13 +49,13 @@ mod Conduit.Node do
     Vault.set(pcluster_bool_tbl(), "is_leader", false)
 
     let heartbeat_task =
-      task_spawn(fn _ -> pheartbeat_loop(storage, config.node_id, config.heartbeat_interval_ms))
+      Authority.must(Task.async(fn () -> pheartbeat_loop(storage, config.node_id, config.heartbeat_interval_ms)))
 
     let stale_task =
-      task_spawn(fn _ -> pstale_loop(storage, config.stale_node_threshold_ms, config.poll_interval_ms * 10))
+      Authority.must(Task.async(fn () -> pstale_loop(storage, config.stale_node_threshold_ms, config.poll_interval_ms * 10)))
 
     let leader_task =
-      task_spawn(fn _ -> pleader_loop(storage, config.node_id, config.heartbeat_interval_ms))
+      Authority.must(Task.async(fn () -> pleader_loop(storage, config.node_id, config.heartbeat_interval_ms)))
 
     Cons(heartbeat_task, Cons(stale_task, Cons(leader_task, Nil)))
   end
@@ -162,19 +162,19 @@ mod Conduit.Node do
   -- the CONDUIT_HOSTNAME env var for custom deployments.
   pfn pbuild_node_info(config : Conduit.Config) : Conduit.NodeInfo do
     let hostname =
-      match process_env("CONDUIT_HOSTNAME") do
+      match Authority.must(Process.env("CONDUIT_HOSTNAME")) do
         Some(h) -> h
         None    ->
-          match process_env("HOSTNAME") do
+          match Authority.must(Process.env("HOSTNAME")) do
             Some(h) -> h
             None    -> "localhost"
           end
       end
-    let now = DateTime.from_timestamp(DateTime.now())
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     {
       id: config.node_id,
       hostname: hostname,
-      pid: System.pid(),
+      pid: Authority.must(System.pid()),
       queues: config.queues,
       pool_size: config.workers_per_queue,
       started_at: now,
@@ -189,17 +189,17 @@ mod Conduit.Node do
   -- ensuring the cluster tables are process-global and idempotent. Split by
   -- element type (String vs Bool) since Vault table handles are typed
   -- `Vault(v)` and cannot mix value types within one table.
-  pfn pcluster_str_tbl() do
-    match Vault.whereis("conduit_cluster_str") do
+  pfn pcluster_str_tbl() : Vault(String) do
+    match Authority.must(Vault.whereis("conduit_cluster_str")) do
       Some(tbl) -> tbl
-      None      -> Vault.new("conduit_cluster_str")
+      None      -> Authority.must(Vault.new("conduit_cluster_str"))
     end
   end
 
-  pfn pcluster_bool_tbl() do
-    match Vault.whereis("conduit_cluster_bool") do
+  pfn pcluster_bool_tbl() : Vault(Bool) do
+    match Authority.must(Vault.whereis("conduit_cluster_bool")) do
       Some(tbl) -> tbl
-      None      -> Vault.new("conduit_cluster_bool")
+      None      -> Authority.must(Vault.new("conduit_cluster_bool"))
     end
   end
 

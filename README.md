@@ -29,7 +29,7 @@ That records a registry dependency in your `forge.toml`:
 
 ```toml
 [deps]
-conduit = { registry = "forge", version = "0.1.0" }
+conduit = { registry = "forge", version = "0.2.0" }
 ```
 
 You can also depend on it by git, or by local path during development:

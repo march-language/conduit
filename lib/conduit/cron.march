@@ -97,10 +97,10 @@ mod Conduit.CronRegistry do
   --
   -- Uses Vault.whereis to find an existing table before creating a new one,
   -- ensuring the registry is process-global and idempotent.
-  pfn registry_key() do
-    match Vault.whereis("conduit_cron_registry") do
+  pfn registry_key() : Vault(Entry) do
+    match Authority.must(Vault.whereis("conduit_cron_registry")) do
       Some(tbl) -> tbl
-      None      -> Vault.new("conduit_cron_registry")
+      None      -> Authority.must(Vault.new("conduit_cron_registry"))
     end
   end
 end

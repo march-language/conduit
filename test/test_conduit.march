@@ -267,53 +267,53 @@ mod ConduitTest do
   -- Vault table handles are typed `Vault(v)` and cannot mix value types
   -- within one table, so the single `pfake_tbl` this fake used to share is
   -- split into one dedicated table per distinct value type it stores.
-  pfn pfake_tbl_checkpoints(vault_key : String) do
-    match Vault.whereis(vault_key ++ ":checkpoints") do
+  pfn pfake_tbl_checkpoints(vault_key : String) : Vault(List((String, String, String))) do
+    match Authority.must(Vault.whereis(vault_key ++ ":checkpoints")) do
       Some(tbl) -> tbl
-      None      -> Vault.new(vault_key ++ ":checkpoints")
+      None      -> Authority.must(Vault.new(vault_key ++ ":checkpoints"))
     end
   end
 
-  pfn pfake_tbl_nodes(vault_key : String) do
-    match Vault.whereis(vault_key ++ ":nodes") do
+  pfn pfake_tbl_nodes(vault_key : String) : Vault(List(Conduit.NodeInfo)) do
+    match Authority.must(Vault.whereis(vault_key ++ ":nodes")) do
       Some(tbl) -> tbl
-      None      -> Vault.new(vault_key ++ ":nodes")
+      None      -> Authority.must(Vault.new(vault_key ++ ":nodes"))
     end
   end
 
-  pfn pfake_tbl_bool(vault_key : String) do
-    match Vault.whereis(vault_key ++ ":bool") do
+  pfn pfake_tbl_bool(vault_key : String) : Vault(Bool) do
+    match Authority.must(Vault.whereis(vault_key ++ ":bool")) do
       Some(tbl) -> tbl
-      None      -> Vault.new(vault_key ++ ":bool")
+      None      -> Authority.must(Vault.new(vault_key ++ ":bool"))
     end
   end
 
-  pfn pfake_tbl_queue_summary(vault_key : String) do
-    match Vault.whereis(vault_key ++ ":qsummary") do
+  pfn pfake_tbl_queue_summary(vault_key : String) : Vault(List(Conduit.Dashboard.QueueSummary)) do
+    match Authority.must(Vault.whereis(vault_key ++ ":qsummary")) do
       Some(tbl) -> tbl
-      None      -> Vault.new(vault_key ++ ":qsummary")
+      None      -> Authority.must(Vault.new(vault_key ++ ":qsummary"))
     end
   end
 
-  pfn pfake_tbl_jobs(vault_key : String) do
-    match Vault.whereis(vault_key ++ ":jobs") do
+  pfn pfake_tbl_jobs(vault_key : String) : Vault(List(Conduit.JobRow)) do
+    match Authority.must(Vault.whereis(vault_key ++ ":jobs")) do
       Some(tbl) -> tbl
-      None      -> Vault.new(vault_key ++ ":jobs")
+      None      -> Authority.must(Vault.new(vault_key ++ ":jobs"))
     end
   end
 
-  pfn pfake_tbl_events(vault_key : String) do
-    match Vault.whereis(vault_key ++ ":events") do
+  pfn pfake_tbl_events(vault_key : String) : Vault(List(String)) do
+    match Authority.must(Vault.whereis(vault_key ++ ":events")) do
       Some(tbl) -> tbl
-      None      -> Vault.new(vault_key ++ ":events")
+      None      -> Authority.must(Vault.new(vault_key ++ ":events"))
     end
   end
 
   -- WorkflowEvent lists, keyed dynamically by "events:" ++ workflow_id.
-  pfn pfake_tbl_wf_events(vault_key : String) do
-    match Vault.whereis(vault_key ++ ":wfevents") do
+  pfn pfake_tbl_wf_events(vault_key : String) : Vault(List(Conduit.WorkflowEvent)) do
+    match Authority.must(Vault.whereis(vault_key ++ ":wfevents")) do
       Some(tbl) -> tbl
-      None      -> Vault.new(vault_key ++ ":wfevents")
+      None      -> Authority.must(Vault.new(vault_key ++ ":wfevents"))
     end
   end
 
@@ -327,10 +327,10 @@ mod ConduitTest do
   -- table per distinct value type it tracks (jobs, events, dead letters)
   -- instead of one handle shared across all three.
   pfn setup_fake_storage() do
-    let key_name   = "test_storage_" ++ base64_encode(random_bytes(16))
-    let jobs_tbl   = Vault.new(key_name ++ ":jobs")
-    let events_tbl = Vault.new(key_name ++ ":events")
-    let dl_tbl     = Vault.new(key_name ++ ":dead_letters")
+    let key_name   = "test_storage_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let jobs_tbl : Vault(List(Conduit.JobRow))   = Authority.must(Vault.new(key_name ++ ":jobs"))
+    let events_tbl : Vault(List(String)) = Authority.must(Vault.new(key_name ++ ":events"))
+    let dl_tbl : Vault(List(Conduit.DeadLetter))     = Authority.must(Vault.new(key_name ++ ":dead_letters"))
     Vault.set(jobs_tbl, "jobs", Nil)
     Vault.set(events_tbl, "events", Nil)
     { jobs: jobs_tbl, events: events_tbl, dead_letters: dl_tbl }
@@ -453,10 +453,10 @@ mod ConduitTest do
     -- inspecting what would be passed to the storage.
     let config  = { Conduit.JobConfig.default() with queue: "test_queue", priority: 5 }
     let payload = "{\"name\": \"World\"}"
-    let id      = base64_encode(random_bytes(16))
+    let id      = base64_encode(Authority.must(Crypto.random_bytes(16)))
 
     -- Build the row manually as Queue.enqueue would
-    let now = DateTime.from_timestamp(DateTime.now())
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let row : Conduit.JobRow = {
       id: id,
       queue: config.queue,
@@ -495,7 +495,7 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "dispatch_to_registered_performer" do
-    let job_type = "TestDispatchJob_" ++ base64_encode(random_bytes(16))  -- unique to avoid cross-test pollution
+    let job_type = "TestDispatchJob_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))  -- unique to avoid cross-test pollution
     Conduit.Queue.register_performer(job_type, fn _payload -> Ok(()), Conduit.JobConfig.default())
     let result = Conduit.Queue.dispatch(job_type, "{}")
     assert_ok(result)
@@ -507,9 +507,9 @@ mod ConduitTest do
   end
 
   test "dispatch_forwards_retry_error" do
-    let job_type = "RetryJob_" ++ base64_encode(random_bytes(16))
-    let pk = "perf_" ++ base64_encode(random_bytes(8))
-    let pk_tbl = Vault.new(pk)
+    let job_type = "RetryJob_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let pk = "perf_" ++ base64_encode(Authority.must(Crypto.random_bytes(8)))
+    let pk_tbl : Vault(String -> Result((), Conduit.ConduitError)) = Authority.must(Vault.new(pk))
     Vault.set(pk_tbl, "p", fn _ -> Err(Conduit.Retry("transient")))
     let perf = Vault.get(pk_tbl, "p") |> unwrap
     Conduit.Queue.register_performer(job_type, perf, Conduit.JobConfig.default())
@@ -522,9 +522,9 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   pfn sample_job_row(job_type : String) : Conduit.JobRow do
-    let now = DateTime.from_timestamp(DateTime.now())
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     {
-      id: base64_encode(random_bytes(16)),
+      id: base64_encode(Authority.must(Crypto.random_bytes(16))),
       queue: "default",
       job_type: job_type,
       payload: "{}",
@@ -549,7 +549,7 @@ mod ConduitTest do
 
   test "worker_marks_completed_on_ok" do
     let key      = setup_fake_storage()
-    let job_type = "OkJob_" ++ base64_encode(random_bytes(16))
+    let job_type = "OkJob_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let job      = sample_job_row(job_type)
 
     -- Register a performer that always succeeds
@@ -573,10 +573,10 @@ mod ConduitTest do
 
   test "worker_marks_failed_on_retry_error" do
     let key      = setup_fake_storage()
-    let job_type = "FailJob_" ++ base64_encode(random_bytes(16))
+    let job_type = "FailJob_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let job      = sample_job_row(job_type)
-    let pk       = "perf_" ++ base64_encode(random_bytes(8))
-    let pk_tbl   = Vault.new(pk)
+    let pk       = "perf_" ++ base64_encode(Authority.must(Crypto.random_bytes(8)))
+    let pk_tbl : Vault(String -> Result((), Conduit.ConduitError))   = Authority.must(Vault.new(pk))
     Vault.set(pk_tbl, "p", fn _ -> Err(Conduit.Retry("temporary outage")))
     let perf = Vault.get(pk_tbl, "p") |> unwrap
     Conduit.Queue.register_performer(job_type, perf, Conduit.JobConfig.default())
@@ -598,10 +598,10 @@ mod ConduitTest do
 
   test "worker_discard_does_not_schedule_retry" do
     let key      = setup_fake_storage()
-    let job_type = "DiscardJob_" ++ base64_encode(random_bytes(16))
+    let job_type = "DiscardJob_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let job      = sample_job_row(job_type)
-    let pk       = "perf_" ++ base64_encode(random_bytes(8))
-    let pk_tbl   = Vault.new(pk)
+    let pk       = "perf_" ++ base64_encode(Authority.must(Crypto.random_bytes(8)))
+    let pk_tbl : Vault(String -> Result((), Conduit.ConduitError))   = Authority.must(Vault.new(pk))
     Vault.set(pk_tbl, "p", fn _ -> Err(Conduit.Discard("not found")))
     let perf = Vault.get(pk_tbl, "p") |> unwrap
     Conduit.Queue.register_performer(job_type, perf, Conduit.JobConfig.default())
@@ -612,9 +612,9 @@ mod ConduitTest do
   end
 
   test "worker_snooze_result" do
-    let job_type = "SnoozingJob_" ++ base64_encode(random_bytes(16))
-    let pk       = "perf_" ++ base64_encode(random_bytes(8))
-    let pk_tbl   = Vault.new(pk)
+    let job_type = "SnoozingJob_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let pk       = "perf_" ++ base64_encode(Authority.must(Crypto.random_bytes(8)))
+    let pk_tbl : Vault(String -> Result((), Conduit.ConduitError))   = Authority.must(Vault.new(pk))
     Vault.set(pk_tbl, "p", fn _ -> Err(Conduit.Snooze(600000)))
     let perf = Vault.get(pk_tbl, "p") |> unwrap
     Conduit.Queue.register_performer(job_type, perf, Conduit.JobConfig.default())
@@ -679,7 +679,7 @@ mod ConduitTest do
 
   test "jitter_is_non_negative" do
     -- Jitter = Random.int(0, 1000) ms — verify the range is valid.
-    let jitter = Random.int(0, 1000)
+    let jitter = Authority.must(Random.int(0, 1000))
     assert_true(jitter >= 0)
     assert_true(jitter <= 1000)
   end
@@ -689,7 +689,7 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "lookup_config_returns_registered_config" do
-    let job_type = "ConfigJob_" ++ base64_encode(random_bytes(16))
+    let job_type = "ConfigJob_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let cfg      = { Conduit.JobConfig.default() with max_attempts: 7, queue: "priority" }
     Conduit.Queue.register_performer(job_type, fn _ -> Ok(()), cfg)
     let result = Conduit.Queue.lookup_config(job_type)
@@ -712,7 +712,7 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "dead_letter_from_job_builds_correct_record" do
-    let now = DateTime.from_timestamp(DateTime.now())
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let job : Conduit.JobRow = {
       id: "job-123",
       queue: "default",
@@ -747,7 +747,7 @@ mod ConduitTest do
   end
 
   test "dead_letter_to_job_info_matches_job" do
-    let now = DateTime.from_timestamp(DateTime.now())
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let job : Conduit.JobRow = {
       id: "job-456",
       queue: "media",
@@ -801,7 +801,7 @@ mod ConduitTest do
 
   test "retry_with_remaining_attempts_schedules_retry" do
     let key      = setup_fake_storage()
-    let job_type = "RetryRemaining_" ++ base64_encode(random_bytes(16))
+    let job_type = "RetryRemaining_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let job      = sample_job_row(job_type)  -- attempt=1, max_attempts:3
     let config   = Conduit.JobConfig.default()
 
@@ -813,7 +813,7 @@ mod ConduitTest do
     -- Simulate: attempt 1 failed, 2 remaining → should schedule_retry
     let next_attempt = job.attempt  -- 1 (already the post-run value in our sample)
     if next_attempt < config.max_attempts do
-      let run_at = DateTime.add(DateTime.from_timestamp(DateTime.now()), Conduit.Backoff.delay(config.backoff, next_attempt))
+      let run_at = DateTime.add(DateTime.from_timestamp(Authority.must(DateTime.now())), Conduit.Backoff.delay(config.backoff, next_attempt))
       let _ = fake_schedule_retry(key, job_id, "transient", run_at)
       ()
     else
@@ -825,11 +825,11 @@ mod ConduitTest do
 
   test "retry_after_exhausting_attempts_dead_letters" do
     let key      = setup_fake_storage()
-    let job_type = "RetryExhausted_" ++ base64_encode(random_bytes(16))
-    let now      = DateTime.from_timestamp(DateTime.now())
+    let job_type = "RetryExhausted_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let now      = DateTime.from_timestamp(Authority.must(DateTime.now()))
     -- A job already at max_attempts
     let job : Conduit.JobRow = {
-      id: base64_encode(random_bytes(16)),
+      id: base64_encode(Authority.must(Crypto.random_bytes(16))),
       queue: "default",
       job_type: job_type,
       payload: "{}",
@@ -873,10 +873,10 @@ mod ConduitTest do
 
   test "discard_with_dlq_moves_to_dead_letters" do
     let key      = setup_fake_storage()
-    let job_type = "DiscardDLQ_" ++ base64_encode(random_bytes(16))
-    let now      = DateTime.from_timestamp(DateTime.now())
+    let job_type = "DiscardDLQ_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let now      = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let job : Conduit.JobRow = {
-      id: base64_encode(random_bytes(16)),
+      id: base64_encode(Authority.must(Crypto.random_bytes(16))),
       queue: "default",
       job_type: job_type,
       payload: "{}",
@@ -908,9 +908,9 @@ mod ConduitTest do
 
   test "on_dead_letter_callback_fires" do
     -- Verify the callback receives a JobInfo with correct fields.
-    let callback_name = "test_dlq_callback_" ++ base64_encode(random_bytes(16))
-    let callback_fired_bool = Vault.new(callback_name ++ ":bool")
-    let callback_fired_str  = Vault.new(callback_name ++ ":str")
+    let callback_name = "test_dlq_callback_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let callback_fired_bool : Vault(Bool) = Authority.must(Vault.new(callback_name ++ ":bool"))
+    let callback_fired_str : Vault(String)  = Authority.must(Vault.new(callback_name ++ ":str"))
     Vault.set(callback_fired_bool, "fired", false)
     Vault.set(callback_fired_str, "job_type", "")
 
@@ -918,9 +918,9 @@ mod ConduitTest do
       let _ = Vault.set(callback_fired_bool, "fired", true)
       Vault.set(callback_fired_str, "job_type", info.job_type)
 
-    let now = DateTime.from_timestamp(DateTime.now())
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let job : Conduit.JobRow = {
-      id: base64_encode(random_bytes(16)),
+      id: base64_encode(Authority.must(Crypto.random_bytes(16))),
       queue: "default",
       job_type: "CallbackJob",
       payload: "{}",
@@ -955,7 +955,7 @@ mod ConduitTest do
   test "cron_parser_next_run_returns_future_datetime" do
     -- "0 * * * *" fires at the top of each hour.
     -- Whatever `from` is, next_run must be after `from`.
-    let from   = DateTime.from_timestamp(DateTime.now())
+    let from   = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let result = Conduit.CronParser.next_run("0 * * * *", from)
     assert_ok(result)
     match result do
@@ -969,7 +969,7 @@ mod ConduitTest do
 
   test "cron_parser_wildcard_matches_every_minute" do
     -- "* * * * *" should fire every minute; next_run is at most 60s away.
-    let from   = DateTime.from_timestamp(DateTime.now())
+    let from   = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let result = Conduit.CronParser.next_run("* * * * *", from)
     assert_ok(result)
     match result do
@@ -983,7 +983,7 @@ mod ConduitTest do
   test "cron_parser_exact_minute_field" do
     -- "5 * * * *" — fires at minute 5 of every hour.
     -- next_run minute component should be 5.
-    let from   = DateTime.from_timestamp(DateTime.now())
+    let from   = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let result = Conduit.CronParser.next_run("5 * * * *", from)
     assert_ok(result)
     match result do
@@ -996,7 +996,7 @@ mod ConduitTest do
 
   test "cron_parser_step_field" do
     -- "*/15 * * * *" — fires every 15 minutes (0, 15, 30, 45).
-    let from   = DateTime.from_timestamp(DateTime.now())
+    let from   = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let result = Conduit.CronParser.next_run("*/15 * * * *", from)
     assert_ok(result)
     match result do
@@ -1010,7 +1010,7 @@ mod ConduitTest do
 
   test "cron_parser_range_field" do
     -- "0-5 * * * *" — fires at minutes 0 through 5 inclusive.
-    let from   = DateTime.from_timestamp(DateTime.now())
+    let from   = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let result = Conduit.CronParser.next_run("0-5 * * * *", from)
     assert_ok(result)
     match result do
@@ -1023,7 +1023,7 @@ mod ConduitTest do
 
   test "cron_parser_list_field" do
     -- "1,31 * * * *" — fires at minute 1 and 31.
-    let from   = DateTime.from_timestamp(DateTime.now())
+    let from   = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let result = Conduit.CronParser.next_run("1,31 * * * *", from)
     assert_ok(result)
     match result do
@@ -1035,18 +1035,18 @@ mod ConduitTest do
   end
 
   test "cron_parser_returns_err_for_wrong_field_count" do
-    let result = Conduit.CronParser.next_run("* * * *", DateTime.from_timestamp(DateTime.now()))  -- only 4 fields
+    let result = Conduit.CronParser.next_run("* * * *", DateTime.from_timestamp(Authority.must(DateTime.now())))  -- only 4 fields
     assert_err(result)
   end
 
   test "cron_parser_returns_err_for_invalid_value" do
-    let result = Conduit.CronParser.next_run("60 * * * *", DateTime.from_timestamp(DateTime.now()))  -- minute 60 out of range
+    let result = Conduit.CronParser.next_run("60 * * * *", DateTime.from_timestamp(Authority.must(DateTime.now())))  -- minute 60 out of range
     assert_err(result)
   end
 
   test "cron_parser_returns_err_for_impossible_expression" do
     -- Feb 30 never exists; the search should exhaust the 1-year bound.
-    let result = Conduit.CronParser.next_run("0 0 30 2 *", DateTime.from_timestamp(DateTime.now()))
+    let result = Conduit.CronParser.next_run("0 0 30 2 *", DateTime.from_timestamp(Authority.must(DateTime.now())))
     assert_err(result)
   end
 
@@ -1059,7 +1059,7 @@ mod ConduitTest do
       Err(_)    -> assert_true(false)
       Ok(expr)  ->
         -- Find the next noon time and verify it matches.
-        let next_result = Conduit.CronParser.next_run("0 12 * * *", DateTime.from_timestamp(DateTime.now()))
+        let next_result = Conduit.CronParser.next_run("0 12 * * *", DateTime.from_timestamp(Authority.must(DateTime.now())))
         match next_result do
           Err(_)   -> assert_true(false)
           Ok(next) -> assert_true(Conduit.CronParser.matches(expr, next))
@@ -1075,7 +1075,7 @@ mod ConduitTest do
       Err(_)   -> assert_true(false)
       Ok(expr) ->
         -- Find next :30 tick and verify next :00 does NOT match.
-        let next30_result = Conduit.CronParser.next_run("30 * * * *", DateTime.from_timestamp(DateTime.now()))
+        let next30_result = Conduit.CronParser.next_run("30 * * * *", DateTime.from_timestamp(Authority.must(DateTime.now())))
         match next30_result do
           Err(_)    -> assert_true(false)
           Ok(next30) ->
@@ -1092,7 +1092,7 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "cron_registry_register_and_lookup" do
-    let cron_type = "TestCron_" ++ base64_encode(random_bytes(16))
+    let cron_type = "TestCron_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let config    = Conduit.CronConfig.default()
     Conduit.CronRegistry.register(cron_type, config, fn _payload -> Ok(()))
     let result = Conduit.CronRegistry.lookup(cron_type)
@@ -1109,9 +1109,9 @@ mod ConduitTest do
   end
 
   test "cron_registry_fire_calls_performer" do
-    let cron_type = "FireCron_" ++ base64_encode(random_bytes(16))
-    let vault_key_name = "cron_fire_" ++ base64_encode(random_bytes(16))
-    let vault_key = Vault.new(vault_key_name)
+    let cron_type = "FireCron_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let vault_key_name = "cron_fire_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let vault_key : Vault(Bool) = Authority.must(Vault.new(vault_key_name))
     Vault.set(vault_key, "fired", false)
 
     Conduit.CronRegistry.register(cron_type, Conduit.CronConfig.default(), fn _payload ->
@@ -1159,7 +1159,7 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "workflow_context_new_sets_workflow_id" do
-    let wf_id = base64_encode(random_bytes(16))
+    let wf_id = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx   = Conduit.WorkflowContext.new(wf_id)
     assert_eq_str(ctx.workflow_id, wf_id)
     assert_eq_str(ctx.namespace, "")
@@ -1167,14 +1167,14 @@ mod ConduitTest do
   end
 
   test "workflow_context_child_adds_namespace" do
-    let ctx   = Conduit.WorkflowContext.new(base64_encode(random_bytes(16)))
+    let ctx   = Conduit.WorkflowContext.new(base64_encode(Authority.must(Crypto.random_bytes(16))))
     let child = Conduit.WorkflowContext.child(ctx, "parallel:0:")
     assert_eq_str(child.namespace, "parallel:0:")
     assert_eq_str(child.workflow_id, ctx.workflow_id)
   end
 
   test "workflow_context_child_nests_namespace" do
-    let ctx    = Conduit.WorkflowContext.new(base64_encode(random_bytes(16)))
+    let ctx    = Conduit.WorkflowContext.new(base64_encode(Authority.must(Crypto.random_bytes(16))))
     let child1 = Conduit.WorkflowContext.child(ctx, "parallel:0:")
     let child2 = Conduit.WorkflowContext.child(child1, "parallel:1:")
     assert_eq_str(child2.namespace, "parallel:0:parallel:1:")
@@ -1182,10 +1182,10 @@ mod ConduitTest do
 
   test "workflow_context_checkpoint_executes_fn_on_first_call" do
     -- Use a fake storage that always returns None (no prior checkpoint).
-    let wf_id    = base64_encode(random_bytes(16))
+    let wf_id    = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx      = Conduit.WorkflowContext.new(wf_id)
-    let vault_key_name = "phase4_test_" ++ base64_encode(random_bytes(16))
-    let vault_key = Vault.new(vault_key_name)
+    let vault_key_name = "phase4_test_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let vault_key : Vault(Int) = Authority.must(Vault.new(vault_key_name))
     Vault.set(vault_key, "call_count", 0)
 
     let storage = fake_workflow_storage_new(vault_key_name)
@@ -1207,13 +1207,13 @@ mod ConduitTest do
 
   test "workflow_context_checkpoint_skips_fn_on_replay" do
     -- Pre-populate the checkpoint in the context cache (simulating resumed workflow).
-    let wf_id = base64_encode(random_bytes(16))
+    let wf_id = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx   = Conduit.WorkflowContext.new(wf_id)
     -- Seed the cache directly in Vault (simulates warm_cache having run).
     Vault.set(ctx.checkpoint_key, "step1", "\"cached_value\"")
 
-    let vault_key_name = "phase4_replay_" ++ base64_encode(random_bytes(16))
-    let vault_key = Vault.new(vault_key_name)
+    let vault_key_name = "phase4_replay_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let vault_key : Vault(Bool) = Authority.must(Vault.new(vault_key_name))
     Vault.set(vault_key, "fn_called", false)
     let storage = fake_workflow_storage_new(vault_key_name)
 
@@ -1231,7 +1231,7 @@ mod ConduitTest do
   end
 
   test "workflow_context_checkpoint_storage_error" do
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx     = Conduit.WorkflowContext.new(wf_id)
     let storage = fake_workflow_storage_with_error("simulated DB error")
 
@@ -1240,9 +1240,9 @@ mod ConduitTest do
   end
 
   test "workflow_context_parallel_collects_all_results" do
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx     = Conduit.WorkflowContext.new(wf_id)
-    let vault_k = "parallel_test_" ++ base64_encode(random_bytes(16))
+    let vault_k = "parallel_test_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
 
     let items = Cons("a", Cons("b", Cons("c", Nil)))
@@ -1269,9 +1269,9 @@ mod ConduitTest do
   end
 
   test "workflow_context_parallel_propagates_first_error" do
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx     = Conduit.WorkflowContext.new(wf_id)
-    let vault_k = "parallel_err_" ++ base64_encode(random_bytes(16))
+    let vault_k = "parallel_err_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
 
     let items = Cons("x", Cons("y", Nil))
@@ -1285,7 +1285,7 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "workflow_registry_register_and_lookup" do
-    let wf_type = "TestWorkflow_" ++ base64_encode(random_bytes(16))
+    let wf_type = "TestWorkflow_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let config  = Conduit.WorkflowConfig.default()
     Conduit.WorkflowRegistry.register(wf_type, fn _input -> fn _ctx -> Ok("{}"), config)
 
@@ -1307,9 +1307,9 @@ mod ConduitTest do
   end
 
   test "workflow_registry_run_dispatches_to_runner" do
-    let wf_type = "RunDispatch_" ++ base64_encode(random_bytes(16))
-    let vault_k_name = "wf_run_" ++ base64_encode(random_bytes(16))
-    let vault_k = Vault.new(vault_k_name)
+    let wf_type = "RunDispatch_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let vault_k_name = "wf_run_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let vault_k : Vault(Bool) = Authority.must(Vault.new(vault_k_name))
     Vault.set(vault_k, "ran", false)
 
     let inner_fn = fn _ctx ->
@@ -1318,14 +1318,14 @@ mod ConduitTest do
     let wf_fn = fn _input -> inner_fn
     Conduit.WorkflowRegistry.register(wf_type, wf_fn, Conduit.WorkflowConfig.default())
 
-    let ctx    = Conduit.WorkflowContext.new(base64_encode(random_bytes(16)))
+    let ctx    = Conduit.WorkflowContext.new(base64_encode(Authority.must(Crypto.random_bytes(16))))
     let result = Conduit.WorkflowRegistry.run(wf_type, "{}", ctx)
     assert_ok(result)
     assert_eq_bool(Vault.get(vault_k, "ran") |> unwrap_or(false), true)
   end
 
   test "workflow_registry_run_returns_failed_for_unregistered" do
-    let ctx    = Conduit.WorkflowContext.new(base64_encode(random_bytes(16)))
+    let ctx    = Conduit.WorkflowContext.new(base64_encode(Authority.must(Crypto.random_bytes(16))))
     let result = Conduit.WorkflowRegistry.run("__no_such_wf__", "{}", ctx)
     assert_err(result)
   end
@@ -1385,7 +1385,7 @@ mod ConduitTest do
 
   test "workflow_runner_discards_on_empty_workflow_id" do
     -- A payload with no workflow_id should result in Discard (not Retry).
-    let storage = fake_workflow_storage_new("runner_test_" ++ base64_encode(random_bytes(16)))
+    let storage = fake_workflow_storage_new("runner_test_" ++ base64_encode(Authority.must(Crypto.random_bytes(16))))
     let result  = Conduit.WorkflowRunner.execute(storage, "{}")
     assert_err(result)
     match result do
@@ -1396,9 +1396,9 @@ mod ConduitTest do
 
   test "workflow_runner_discards_on_unknown_workflow_id" do
     -- Payload has a valid workflow_id format but the workflow doesn't exist in storage.
-    let vault_k = "runner_unk_" ++ base64_encode(random_bytes(16))
+    let vault_k = "runner_unk_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let payload = "{\"workflow_id\": \"" ++ base64_encode(random_bytes(16)) ++ "\"}"
+    let payload = "{\"workflow_id\": \"" ++ base64_encode(Authority.must(Crypto.random_bytes(16))) ++ "\"}"
     let result  = Conduit.WorkflowRunner.execute(storage, payload)
     assert_err(result)
     match result do
@@ -1416,13 +1416,12 @@ mod ConduitTest do
   -- vault_key is used to isolate state between tests.
 
   pfn fake_workflow_storage_new(vault_key_name : String) : FakeWorkflowStorage do
-    let vault_key = Vault.new(vault_key_name)
-    Vault.set(vault_key, "checkpoints", Nil)
+    Vault.set(pfake_tbl_checkpoints(vault_key_name), "checkpoints", Nil)
     { vault_key: vault_key_name, error: None }
   end
 
   pfn fake_workflow_storage_with_error(error_msg : String) : FakeWorkflowStorage do
-    let key = "fake_err_" ++ base64_encode(random_bytes(16))
+    let key = "fake_err_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     { vault_key: key, error: Some(error_msg) }
   end
 
@@ -1445,7 +1444,7 @@ mod ConduitTest do
   end
 
   test "node_info_fields" do
-    let now = DateTime.from_timestamp(DateTime.now())
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let node : Conduit.NodeInfo = {
       id: "node-abc",
       hostname: "web-1",
@@ -1491,11 +1490,11 @@ mod ConduitTest do
     -- "conduit_cluster_bool" mirrors Conduit.Node's own pcluster_bool_tbl()
     -- table name (split from "conduit_cluster" since Vault handles are typed
     -- `Vault(v)` and cannot mix the Bool is_leader flag with String fields).
-    let cluster_tbl = Vault.new("conduit_cluster_bool")
+    let cluster_tbl : Vault(Bool) = Authority.must(Vault.new("conduit_cluster_bool"))
     Vault.set(cluster_tbl, "is_leader", true)
-    let vault_k  = "stop_test_" ++ base64_encode(random_bytes(16))
+    let vault_k  = "stop_test_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage  = fake_workflow_storage_new(vault_k)
-    let node_id  = base64_encode(random_bytes(16))
+    let node_id  = base64_encode(Authority.must(Crypto.random_bytes(16)))
     Conduit.Node.stop(storage, node_id)
     assert_eq_bool(Vault.get(cluster_tbl, "is_leader") |> unwrap_or(true), false)
   end
@@ -1505,11 +1504,11 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "node_register_stores_node_info" do
-    let vault_k = "node_reg_" ++ base64_encode(random_bytes(16))
+    let vault_k = "node_reg_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let now     = DateTime.from_timestamp(DateTime.now())
+    let now     = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let node : Conduit.NodeInfo = {
-      id: base64_encode(random_bytes(16)),
+      id: base64_encode(Authority.must(Crypto.random_bytes(16))),
       hostname: "test-host",
       pid: 1,
       queues: Cons("default", Nil),
@@ -1529,7 +1528,7 @@ mod ConduitTest do
   end
 
   test "node_reclaim_jobs_returns_empty_when_no_stale" do
-    let vault_k = "reclaim_" ++ base64_encode(random_bytes(16))
+    let vault_k = "reclaim_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Storage.node_reclaim_jobs(storage, 60)
     assert_ok(result)
@@ -1540,7 +1539,7 @@ mod ConduitTest do
   end
 
   test "node_cleanup_stale_returns_zero_when_no_stale" do
-    let vault_k = "cleanup_" ++ base64_encode(random_bytes(16))
+    let vault_k = "cleanup_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Storage.node_cleanup_stale(storage, 60)
     assert_ok(result)
@@ -1551,7 +1550,7 @@ mod ConduitTest do
   end
 
   test "node_leader_lock_acquired_on_first_call" do
-    let vault_k = "leader_lock_" ++ base64_encode(random_bytes(16))
+    let vault_k = "leader_lock_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Storage.node_try_leader_lock(storage, 8473625)
     assert_ok(result)
@@ -1562,7 +1561,7 @@ mod ConduitTest do
   end
 
   test "node_leader_lock_not_acquired_if_held" do
-    let vault_k = "leader_lock2_" ++ base64_encode(random_bytes(16))
+    let vault_k = "leader_lock2_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     -- First call acquires
     let _ = Conduit.Storage.node_try_leader_lock(storage, 8473625)
@@ -1576,7 +1575,7 @@ mod ConduitTest do
   end
 
   test "node_leader_lock_released_and_reacquired" do
-    let vault_k = "leader_lock3_" ++ base64_encode(random_bytes(16))
+    let vault_k = "leader_lock3_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     -- Acquire
     let _ = Conduit.Storage.node_try_leader_lock(storage, 8473625)
@@ -1685,7 +1684,7 @@ mod ConduitTest do
   end
 
   test "dashboard_auth_fn_wraps_predicate" do
-    let called_key = Vault.new("auth_fn_" ++ base64_encode(random_bytes(16)))
+    let called_key : Vault(Bool) = Authority.must(Vault.new("auth_fn_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))))
     Vault.set(called_key, "called", false)
     let auth_fn = fn _header ->
       let _ = Vault.set(called_key, "called", true)
@@ -1705,9 +1704,9 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "dashboard_actions_retry_job_calls_storage" do
-    let vault_k = "action_retry_" ++ base64_encode(random_bytes(16))
+    let vault_k = "action_retry_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let job_id  = base64_encode(random_bytes(16))
+    let job_id  = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let result  = Conduit.Dashboard.Actions.retry_job(storage, job_id)
     assert_ok(result)
     let evs = Vault.get(pfake_tbl_events(vault_k), "events") |> unwrap_or(Nil)
@@ -1715,9 +1714,9 @@ mod ConduitTest do
   end
 
   test "dashboard_actions_cancel_job_calls_storage" do
-    let vault_k = "action_cancel_" ++ base64_encode(random_bytes(16))
+    let vault_k = "action_cancel_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let job_id  = base64_encode(random_bytes(16))
+    let job_id  = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let result  = Conduit.Dashboard.Actions.cancel_job(storage, job_id)
     assert_ok(result)
     let evs = Vault.get(pfake_tbl_events(vault_k), "events") |> unwrap_or(Nil)
@@ -1725,9 +1724,9 @@ mod ConduitTest do
   end
 
   test "dashboard_actions_delete_job_calls_storage" do
-    let vault_k = "action_delete_" ++ base64_encode(random_bytes(16))
+    let vault_k = "action_delete_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let job_id  = base64_encode(random_bytes(16))
+    let job_id  = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let result  = Conduit.Dashboard.Actions.delete_job(storage, job_id)
     assert_ok(result)
     let evs = Vault.get(pfake_tbl_events(vault_k), "events") |> unwrap_or(Nil)
@@ -1735,7 +1734,7 @@ mod ConduitTest do
   end
 
   test "dashboard_actions_retry_dead_letter_not_found" do
-    let vault_k = "dl_retry_nf_" ++ base64_encode(random_bytes(16))
+    let vault_k = "dl_retry_nf_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     -- Fake storage returns None for dead_letter_load, so we get Err.
     let result = Conduit.Dashboard.Actions.retry_dead_letter(storage, "nonexistent")
@@ -1743,9 +1742,9 @@ mod ConduitTest do
   end
 
   test "dashboard_actions_delete_dead_letter_records_event" do
-    let vault_k = "dl_delete_" ++ base64_encode(random_bytes(16))
+    let vault_k = "dl_delete_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let dl_id   = base64_encode(random_bytes(16))
+    let dl_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let result  = Conduit.Dashboard.Actions.delete_dead_letter(storage, dl_id)
     assert_ok(result)
     let evs = Vault.get(pfake_tbl_events(vault_k), "events") |> unwrap_or(Nil)
@@ -1753,7 +1752,7 @@ mod ConduitTest do
   end
 
   test "dashboard_actions_trigger_cron_now_not_found" do
-    let vault_k = "tc_now_" ++ base64_encode(random_bytes(16))
+    let vault_k = "tc_now_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     -- cron_load_by_id returns Ok(None), so we get Err("cron schedule not found").
     let result = Conduit.Dashboard.Actions.trigger_cron_now(storage, "nonexistent")
@@ -1761,7 +1760,7 @@ mod ConduitTest do
   end
 
   test "dashboard_actions_retry_all_dead_letters_empty" do
-    let vault_k = "radl_" ++ base64_encode(random_bytes(16))
+    let vault_k = "radl_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     -- dead_letter_list returns Ok(Nil), so result should be empty.
     let result = Conduit.Dashboard.Actions.retry_all_dead_letters(storage)
@@ -1773,7 +1772,7 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "dashboard_queries_queue_summary_returns_list" do
-    let vault_k = "qs_test_" ++ base64_encode(random_bytes(16))
+    let vault_k = "qs_test_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     -- Seed a summary row in the fake storage
     let qs : Conduit.Dashboard.QueueSummary = {
@@ -1789,28 +1788,28 @@ mod ConduitTest do
   end
 
   test "dashboard_queries_jobs_list_returns_list" do
-    let vault_k = "jl_test_" ++ base64_encode(random_bytes(16))
+    let vault_k = "jl_test_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Dashboard.Queries.jobs_list(storage, "default", "", 1)
     assert_eq_int(List.length(result), 0)
   end
 
   test "dashboard_queries_dead_letters_returns_list" do
-    let vault_k = "dl_test_" ++ base64_encode(random_bytes(16))
+    let vault_k = "dl_test_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Dashboard.Queries.dead_letters(storage, 1)
     assert_eq_int(List.length(result), 0)
   end
 
   test "dashboard_queries_nodes_returns_list" do
-    let vault_k = "nodes_q_" ++ base64_encode(random_bytes(16))
+    let vault_k = "nodes_q_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Dashboard.Queries.nodes(storage)
     assert_eq_int(List.length(result), 0)
   end
 
   test "dashboard_notify_subscribe_ok" do
-    let vault_k = "notify_" ++ base64_encode(random_bytes(16))
+    let vault_k = "notify_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Storage.notify_subscribe(storage, "conduit_jobs")
     assert_ok(result)
@@ -1930,7 +1929,7 @@ mod ConduitTest do
   end
 
   test "unique_check_no_conflict_in_fake_storage" do
-    let vault_k = "unique_nc_" ++ base64_encode(random_bytes(16))
+    let vault_k = "unique_nc_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Unique.conflicts(storage, "some_key")
     assert_ok(result)
@@ -1941,7 +1940,7 @@ mod ConduitTest do
   end
 
   test "unique_check_conflict_in_fake_storage" do
-    let vault_k = "unique_cf_" ++ base64_encode(random_bytes(16))
+    let vault_k = "unique_cf_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     -- Mark a key as existing.
     Vault.set(pfake_tbl_bool(vault_k), "unique:my_key", true)
@@ -1954,9 +1953,9 @@ mod ConduitTest do
   end
 
   test "unique_release_records_event" do
-    let vault_k = "unique_rel_" ++ base64_encode(random_bytes(16))
+    let vault_k = "unique_rel_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let job_id  = base64_encode(random_bytes(16))
+    let job_id  = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let result  = Conduit.Unique.release(storage, job_id)
     assert_ok(result)
     let evs = Vault.get(pfake_tbl_events(vault_k), "events") |> unwrap_or(Nil)
@@ -1968,7 +1967,7 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "rate_limiter_acquire_allowed_by_default" do
-    let vault_k = "rl_acq_" ++ base64_encode(random_bytes(16))
+    let vault_k = "rl_acq_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let rl : Conduit.RateLimit = { max_per_second: 10, per_key: None, backend: Conduit.RateLimiterBackend.StorageBacked }
     let result = Conduit.RateLimiter.acquire(storage, "TestJob", rl, "{}")
@@ -1980,7 +1979,7 @@ mod ConduitTest do
   end
 
   test "rate_limiter_acquire_blocked_when_flagged" do
-    let vault_k = "rl_blk_" ++ base64_encode(random_bytes(16))
+    let vault_k = "rl_blk_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     -- Block the global key.
     Vault.set(pfake_tbl_bool(vault_k), "rl_blocked:conduit_rl:TestJob", true)
@@ -2022,7 +2021,7 @@ mod ConduitTest do
   end
 
   test "on_dead_letter_callback_in_config" do
-    let fired_key = Vault.new("odl_" ++ base64_encode(random_bytes(16)))
+    let fired_key : Vault(Bool) = Authority.must(Vault.new("odl_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))))
     Vault.set(fired_key, "fired", false)
     let cb = fn (_info : Conduit.JobInfo) -> Vault.set(fired_key, "fired", true)
     let cfg = { Conduit.JobConfig.default() with on_dead_letter: Some(cb) }
@@ -2033,7 +2032,7 @@ mod ConduitTest do
         let dummy_info : Conduit.JobInfo = {
           id: "x", queue: "q", job_type: "t",
           attempt: 1, max_attempts: 3, tags: Nil,
-          inserted_at: DateTime.from_timestamp(DateTime.now()), errors: Nil
+          inserted_at: DateTime.from_timestamp(Authority.must(DateTime.now())), errors: Nil
         }
         f(dummy_info)
         assert_eq_bool(Vault.get(fired_key, "fired") |> unwrap_or(false), true)
@@ -2045,7 +2044,7 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "workflow_event_type_fields" do
-    let now = DateTime.from_timestamp(DateTime.now())
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let evt : Conduit.WorkflowEvent = {
       id: 42,
       workflow_id: "wf-abc",
@@ -2066,9 +2065,9 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "event_store_append_and_load" do
-    let vault_k = "es_al_" ++ base64_encode(random_bytes(16))
+    let vault_k = "es_al_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     -- Append two events
     let r1 = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint", "{\"name\":\"a\",\"value\":\"1\"}")
     assert_ok(r1)
@@ -2088,9 +2087,9 @@ mod ConduitTest do
   end
 
   test "event_store_load_up_to" do
-    let vault_k = "es_lu_" ++ base64_encode(random_bytes(16))
+    let vault_k = "es_lu_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint", "{}")
     let _ = Conduit.EventStore.append(storage, wf_id, 1, "checkpoint", "{}")
     let _ = Conduit.EventStore.append(storage, wf_id, 2, "checkpoint", "{}")
@@ -2104,9 +2103,9 @@ mod ConduitTest do
   end
 
   test "event_store_count" do
-    let vault_k = "es_cnt_" ++ base64_encode(random_bytes(16))
+    let vault_k = "es_cnt_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint", "{}")
     let _ = Conduit.EventStore.append(storage, wf_id, 1, "checkpoint", "{}")
     let result = Conduit.EventStore.count(storage, wf_id)
@@ -2122,9 +2121,9 @@ mod ConduitTest do
   -- ─────────────────────────────────────────────────────────────
 
   test "replay_warm_sets_vault_state" do
-    let vault_k = "rw_warm_" ++ base64_encode(random_bytes(16))
+    let vault_k = "rw_warm_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     -- Append 2 events to the fake store
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint", "{\"name\":\"s1\",\"value\":\"v1\"}")
     let _ = Conduit.EventStore.append(storage, wf_id, 1, "checkpoint", "{\"name\":\"s2\",\"value\":\"v2\"}")
@@ -2148,9 +2147,9 @@ mod ConduitTest do
 
   test "replay_checkpoint_first_run_logs_events" do
     -- When no events exist, checkpoint should execute fn AND append an event.
-    let vault_k = "rp_fr_" ++ base64_encode(random_bytes(16))
+    let vault_k = "rp_fr_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx     = Conduit.WorkflowContext.new(wf_id)
     -- Set up replay mode with 0 pre-existing events
     let rk_str = Conduit.EventStore.replay_str_key(wf_id)
@@ -2160,7 +2159,7 @@ mod ConduitTest do
     Vault.set(rk_int, "event_count", 0)
     Vault.set(rk_int, "next_seq", 0)
     -- Track fn calls
-    let call_key = Vault.new("rp_fr_calls_" ++ base64_encode(random_bytes(16)))
+    let call_key : Vault(Int) = Authority.must(Vault.new("rp_fr_calls_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))))
     Vault.set(call_key, "count", 0)
     -- Run checkpoint
     let cp_fn = fn () ->
@@ -2185,16 +2184,16 @@ mod ConduitTest do
 
   test "replay_checkpoint_replay_skips_fn" do
     -- When events exist, checkpoint should return recorded value WITHOUT calling fn.
-    let vault_k = "rp_skip_" ++ base64_encode(random_bytes(16))
+    let vault_k = "rp_skip_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx     = Conduit.WorkflowContext.new(wf_id)
     -- Pre-append an event via storage
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint", "{\"name\":\"step1\",\"value\":\"recorded_val\"}")
     -- Warm replay (loads events into Vault)
     let _ = Conduit.EventStore.warm_replay(storage, wf_id)
     -- Track fn calls
-    let call_key = Vault.new("rp_skip_calls_" ++ base64_encode(random_bytes(16)))
+    let call_key : Vault(Bool) = Authority.must(Vault.new("rp_skip_calls_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))))
     Vault.set(call_key, "called", false)
     -- Run checkpoint
     let cp_fn = fn () ->
@@ -2212,9 +2211,9 @@ mod ConduitTest do
 
   test "replay_checkpoint_mixed_replay_and_new" do
     -- 1 event pre-loaded, then a 2nd checkpoint should execute fn.
-    let vault_k = "rp_mix_" ++ base64_encode(random_bytes(16))
+    let vault_k = "rp_mix_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx     = Conduit.WorkflowContext.new(wf_id)
     -- Pre-append 1 event
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint", "{\"name\":\"step1\",\"value\":\"val_a\"}")
@@ -2227,7 +2226,7 @@ mod ConduitTest do
       Err(_) -> assert_true(false)
     end
     -- Second checkpoint: no event, should execute fn
-    let call_key = Vault.new("rp_mix_fn_" ++ base64_encode(random_bytes(16)))
+    let call_key : Vault(Bool) = Authority.must(Vault.new("rp_mix_fn_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))))
     Vault.set(call_key, "called", false)
     let cp_fn2 = fn () ->
       let _ = Vault.set(call_key, "called", true)
@@ -2243,9 +2242,9 @@ mod ConduitTest do
 
   test "replay_cursor_advances" do
     -- After 3 checkpoints, cursor should be 3.
-    let vault_k = "rp_cur_" ++ base64_encode(random_bytes(16))
+    let vault_k = "rp_cur_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx     = Conduit.WorkflowContext.new(wf_id)
     -- Pre-append 3 events
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint", "{\"name\":\"a\",\"value\":\"1\"}")
@@ -2265,9 +2264,9 @@ mod ConduitTest do
 
   test "replay_preserves_order" do
     -- Events should be replayed in sequence order: "first", "second", "third"
-    let vault_k = "rp_ord_" ++ base64_encode(random_bytes(16))
+    let vault_k = "rp_ord_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx     = Conduit.WorkflowContext.new(wf_id)
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint", "{\"name\":\"s1\",\"value\":\"first\"}")
     let _ = Conduit.EventStore.append(storage, wf_id, 1, "checkpoint", "{\"name\":\"s2\",\"value\":\"second\"}")
@@ -2283,9 +2282,9 @@ mod ConduitTest do
 
   test "point_in_time_replay" do
     -- load_up_to(1) should return sequences 0 and 1 only.
-    let vault_k = "pit_" ++ base64_encode(random_bytes(16))
+    let vault_k = "pit_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint", "{}")
     let _ = Conduit.EventStore.append(storage, wf_id, 1, "checkpoint", "{}")
     let _ = Conduit.EventStore.append(storage, wf_id, 2, "checkpoint", "{}")
@@ -2300,9 +2299,9 @@ mod ConduitTest do
 
   test "replay_with_parallel" do
     -- Parallel branches should log events with namespaced names.
-    let vault_k = "rp_par_" ++ base64_encode(random_bytes(16))
+    let vault_k = "rp_par_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let ctx     = Conduit.WorkflowContext.new(wf_id)
     -- Set replay mode with 0 events (first run)
     let rk_str = Conduit.EventStore.replay_str_key(wf_id)
@@ -2361,8 +2360,8 @@ mod ConduitTest do
 
   -- CronRegistry.all() returns registered entries via Vault.keys
   test "cron_registry_all_returns_registered_entries" do
-    let cron_a = "AllTestA_" ++ base64_encode(random_bytes(16))
-    let cron_b = "AllTestB_" ++ base64_encode(random_bytes(16))
+    let cron_a = "AllTestA_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let cron_b = "AllTestB_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     Conduit.CronRegistry.register(cron_a, Conduit.CronConfig.default(), fn _ -> Ok(()))
     Conduit.CronRegistry.register(cron_b, Conduit.CronConfig.default(), fn _ -> Ok(()))
     let all = Conduit.CronRegistry.all()
@@ -2377,10 +2376,10 @@ mod ConduitTest do
   test "workflow_runner_parse_id_with_compact_json" do
     -- Old string-split code required space after colon: "workflow_id": "..."
     -- New Json.parse code handles compact JSON without spaces.
-    let vault_k = "wr_parse_" ++ base64_encode(random_bytes(16))
+    let vault_k = "wr_parse_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     -- Compact JSON (no space after colon, no space after key)
-    let payload = "{\"workflow_id\":\"" ++ base64_encode(random_bytes(16)) ++ "\"}"
+    let payload = "{\"workflow_id\":\"" ++ base64_encode(Authority.must(Crypto.random_bytes(16))) ++ "\"}"
     let result  = Conduit.WorkflowRunner.execute(storage, payload)
     -- Storage returns None for workflow_load → Discard (not empty-id Discard)
     -- Both result in Err(Discard) but the message should not contain "missing"
@@ -2394,9 +2393,9 @@ mod ConduitTest do
 
   -- signal_workflow: now delegates to storage.signal_insert
   test "signal_workflow_inserts_signal" do
-    let vault_k = "sig_wf_" ++ base64_encode(random_bytes(16))
+    let vault_k = "sig_wf_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     let result  = Conduit.API.signal_workflow(wf_id, "approval", "{\"approved\":true}", storage)
     -- Fake signal_insert always returns Ok(1)
     assert_ok(result)
@@ -2408,7 +2407,7 @@ mod ConduitTest do
 
   -- Dashboard queries: workflows calls dashboard_workflows_list (paginated)
   test "dashboard_queries_workflows_returns_list" do
-    let vault_k = "wf_q_" ++ base64_encode(random_bytes(16))
+    let vault_k = "wf_q_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Dashboard.Queries.workflows(storage, "", 1)
     assert_eq_int(List.length(result), 0)
@@ -2416,7 +2415,7 @@ mod ConduitTest do
 
   -- Dashboard queries: crons now calls dashboard_crons_list (all schedules)
   test "dashboard_queries_crons_returns_list" do
-    let vault_k = "crons_q_" ++ base64_encode(random_bytes(16))
+    let vault_k = "crons_q_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Dashboard.Queries.crons(storage)
     assert_eq_int(List.length(result), 0)
@@ -2424,15 +2423,15 @@ mod ConduitTest do
 
   -- Dashboard queries: job_by_id uses dedicated storage method
   test "dashboard_queries_job_by_id_not_found" do
-    let vault_k = "job_id_q_" ++ base64_encode(random_bytes(16))
+    let vault_k = "job_id_q_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let result  = Conduit.Dashboard.Queries.job_by_id(storage, base64_encode(random_bytes(16)))
+    let result  = Conduit.Dashboard.Queries.job_by_id(storage, base64_encode(Authority.must(Crypto.random_bytes(16))))
     assert_none(result)
   end
 
   -- Dashboard actions: delete_all_dead_letters uses storage method
   test "dashboard_actions_delete_all_dead_letters" do
-    let vault_k = "dl_all_del_" ++ base64_encode(random_bytes(16))
+    let vault_k = "dl_all_del_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
     let result  = Conduit.Dashboard.Actions.delete_all_dead_letters(storage)
     assert_ok(result)
@@ -2451,7 +2450,7 @@ mod ConduitTest do
     match expr_result do
       Err(_)   -> assert_true(false)
       Ok(expr) ->
-        let any_dt = DateTime.from_timestamp(DateTime.now())
+        let any_dt = DateTime.from_timestamp(Authority.must(DateTime.now()))
         -- "* * * * *" matches every minute — should always be true
         assert_true(Conduit.CronParser.matches(expr, any_dt))
     end
@@ -2466,7 +2465,7 @@ mod ConduitTest do
       Err(_)   -> assert_true(false)
       Ok(expr) ->
         -- Find a :00 minute datetime and a :30 minute datetime.
-        let next_00 = Conduit.CronParser.next_run("0 * * * *", DateTime.from_timestamp(DateTime.now()))
+        let next_00 = Conduit.CronParser.next_run("0 * * * *", DateTime.from_timestamp(Authority.must(DateTime.now())))
         match next_00 do
           Err(_)   -> assert_true(false)
           Ok(at00) ->
@@ -2488,7 +2487,7 @@ mod ConduitTest do
     let ctx = Conduit.WorkflowContext.new(wf_id)
     -- Resolve the call-tracker name to a Vault table handle (Vault.set/get
     -- require a handle, not a name; Vault.new is idempotent per name).
-    let tracker = Vault.new(call_tracker_key)
+    let tracker : Vault(Int) = Authority.must(Vault.new(call_tracker_key))
     -- Step 1: Validate order
     let validate_fn = fn () ->
       let c = Vault.get(tracker, "validate_calls") |> unwrap_or(0)
@@ -2523,11 +2522,11 @@ mod ConduitTest do
   end
 
   test "first_run_executes_all_fns_and_logs_events" do
-    let vault_k  = "det_app_" ++ base64_encode(random_bytes(16))
+    let vault_k  = "det_app_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage  = fake_workflow_storage_new(vault_k)
-    let wf_id    = base64_encode(random_bytes(16))
-    let call_key = "calls_first_" ++ base64_encode(random_bytes(16))
-    let call_tbl = Vault.new(call_key)
+    let wf_id    = base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let call_key = "calls_first_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let call_tbl : Vault(Int) = Authority.must(Vault.new(call_key))
     Vault.set(call_tbl, "validate_calls", 0)
     Vault.set(call_tbl, "charge_calls", 0)
     Vault.set(call_tbl, "confirm_calls", 0)
@@ -2569,9 +2568,9 @@ mod ConduitTest do
   end
 
   test "replay_skips_all_fns_and_returns_recorded_values" do
-    let vault_k  = "det_app_" ++ base64_encode(random_bytes(16))
+    let vault_k  = "det_app_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage  = fake_workflow_storage_new(vault_k)
-    let wf_id    = base64_encode(random_bytes(16))
+    let wf_id    = base64_encode(Authority.must(Crypto.random_bytes(16)))
     -- Pre-populate 3 events (simulating a previous first run)
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint",
       "{\"name\":\"validate_order\",\"value\":\"order_valid\",\"duration_ms\":5}")
@@ -2582,8 +2581,8 @@ mod ConduitTest do
     -- Warm replay
     let _ = Conduit.EventStore.warm_replay(storage, wf_id)
     -- Track calls
-    let call_key = "calls_replay_" ++ base64_encode(random_bytes(16))
-    let call_tbl = Vault.new(call_key)
+    let call_key = "calls_replay_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let call_tbl : Vault(Int) = Authority.must(Vault.new(call_key))
     Vault.set(call_tbl, "validate_calls", 0)
     Vault.set(call_tbl, "charge_calls", 0)
     Vault.set(call_tbl, "confirm_calls", 0)
@@ -2604,9 +2603,9 @@ mod ConduitTest do
   end
 
   test "point_in_time_replay_partial_events" do
-    let vault_k  = "det_app_" ++ base64_encode(random_bytes(16))
+    let vault_k  = "det_app_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage  = fake_workflow_storage_new(vault_k)
-    let wf_id    = base64_encode(random_bytes(16))
+    let wf_id    = base64_encode(Authority.must(Crypto.random_bytes(16)))
     -- Pre-populate 3 events
     let _ = Conduit.EventStore.append(storage, wf_id, 0, "checkpoint",
       "{\"name\":\"validate_order\",\"value\":\"order_valid\",\"duration_ms\":5}")
@@ -2616,8 +2615,8 @@ mod ConduitTest do
       "{\"name\":\"send_confirmation\",\"value\":\"email_sent\",\"duration_ms\":10}")
     -- Warm replay to sequence 1 only (first 2 events: 0 and 1)
     let _ = Conduit.EventStore.warm_replay_to(storage, wf_id, 1)
-    let call_key = "calls_pit_" ++ base64_encode(random_bytes(16))
-    let call_tbl = Vault.new(call_key)
+    let call_key = "calls_pit_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let call_tbl : Vault(Int) = Authority.must(Vault.new(call_key))
     Vault.set(call_tbl, "validate_calls", 0)
     Vault.set(call_tbl, "charge_calls", 0)
     Vault.set(call_tbl, "confirm_calls", 0)
@@ -2630,9 +2629,9 @@ mod ConduitTest do
   end
 
   test "event_history_queryable" do
-    let vault_k = "det_app_" ++ base64_encode(random_bytes(16))
+    let vault_k = "det_app_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
     let storage = fake_workflow_storage_new(vault_k)
-    let wf_id   = base64_encode(random_bytes(16))
+    let wf_id   = base64_encode(Authority.must(Crypto.random_bytes(16)))
     -- Run the workflow in first-execution mode
     let rk_str = Conduit.EventStore.replay_str_key(wf_id)
     let rk_int = Conduit.EventStore.replay_int_key(wf_id)
@@ -2640,8 +2639,8 @@ mod ConduitTest do
     Vault.set(rk_int, "cursor", 0)
     Vault.set(rk_int, "event_count", 0)
     Vault.set(rk_int, "next_seq", 0)
-    let call_key = "calls_hist_" ++ base64_encode(random_bytes(16))
-    let call_tbl = Vault.new(call_key)
+    let call_key = "calls_hist_" ++ base64_encode(Authority.must(Crypto.random_bytes(16)))
+    let call_tbl : Vault(Int) = Authority.must(Vault.new(call_key))
     Vault.set(call_tbl, "validate_calls", 0)
     Vault.set(call_tbl, "charge_calls", 0)
     Vault.set(call_tbl, "confirm_calls", 0)
@@ -2743,13 +2742,13 @@ mod ConduitTest do
   -- =========================================================================
 
   test "enqueue_all: empty list returns empty results" do
-    let storage = fake_workflow_storage_new("stage1_" ++ base64_encode(random_bytes(16)))
+    let storage = fake_workflow_storage_new("stage1_" ++ base64_encode(Authority.must(Crypto.random_bytes(16))))
     let results = Conduit.Queue.enqueue_all(storage, Nil)
     assert_eq_int(List.length(results), 0)
   end
 
   test "enqueue_all: two items returns two results" do
-    let storage = fake_workflow_storage_new("stage1_" ++ base64_encode(random_bytes(16)))
+    let storage = fake_workflow_storage_new("stage1_" ++ base64_encode(Authority.must(Crypto.random_bytes(16))))
     let cfg = Conduit.JobConfig.default()
     let items = Cons(("TypeA", "{}", cfg), Cons(("TypeB", "{}", cfg), Nil))
     let results = Conduit.Queue.enqueue_all(storage, items)
@@ -2757,7 +2756,7 @@ mod ConduitTest do
   end
 
   test "enqueue_all: all results are Ok" do
-    let storage = fake_workflow_storage_new("stage1_" ++ base64_encode(random_bytes(16)))
+    let storage = fake_workflow_storage_new("stage1_" ++ base64_encode(Authority.must(Crypto.random_bytes(16))))
     let cfg = Conduit.JobConfig.default()
     let items = Cons(("TypeA", "{}", cfg), Cons(("TypeB", "{}", cfg), Nil))
     let results = Conduit.Queue.enqueue_all(storage, items)

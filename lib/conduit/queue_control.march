@@ -39,10 +39,10 @@ mod Conduit.QueueControl do
   end
 
   -- Return (or create) the Vault table used as the queue-control registry.
-  pfn pcontrol_tbl() do
-    match Vault.whereis("conduit_queue_control") do
+  pfn pcontrol_tbl() : Vault(Bool) do
+    match Authority.must(Vault.whereis("conduit_queue_control")) do
       Some(tbl) -> tbl
-      None      -> Vault.new("conduit_queue_control")
+      None      -> Authority.must(Vault.new("conduit_queue_control"))
     end
   end
 end

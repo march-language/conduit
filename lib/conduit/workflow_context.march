@@ -63,9 +63,9 @@ mod Conduit.WorkflowContext do
             -- Atomically claim the key before executing. The "__in_progress__"
             -- sentinel prevents two concurrent resumes from both executing f().
             if Vault.put_new(ctx.checkpoint_key, full_name, "__in_progress__") do
-              let started = DateTime.now()
+              let started = Authority.must(DateTime.now())
               let value   = f()
-              let dur_ms  = (DateTime.now() - started) * 1000
+              let dur_ms  = (Authority.must(DateTime.now()) - started) * 1000
               match Conduit.Storage.checkpoint_set(storage, ctx.workflow_id, full_name, value, dur_ms) do
                 Err(e) ->
                   Vault.drop(ctx.checkpoint_key, full_name)
@@ -104,9 +104,9 @@ mod Conduit.WorkflowContext do
       Ok(value)
     else
       -- First execution territory: execute fn, append event, advance cursor.
-      let started = DateTime.now()
+      let started = Authority.must(DateTime.now())
       let value   = f()
-      let dur_ms  = (DateTime.now() - started) * 1000
+      let dur_ms  = (Authority.must(DateTime.now()) - started) * 1000
       let next_seq = Vault.get(replay_int, "next_seq") |> unwrap_or(cursor)
       let event_payload = Conduit.EventStore.checkpoint_payload(full_name, value, dur_ms)
       match Conduit.EventStore.append(storage, ctx.workflow_id, next_seq, "checkpoint", event_payload) do
@@ -164,12 +164,12 @@ mod Conduit.WorkflowContext do
   Returns Ok(payload_json) or Err(WorkflowError.TimedOut).
   """
   fn wait_for_signal(storage : s, ctx : Conduit.WorkflowContext, signal_type : String, timeout : Option(Duration)) do
-    let deadline = Option.map(timeout, fn dur -> DateTime.now() + int_div(Duration.to_milliseconds(dur), 1000))
+    let deadline = Option.map(timeout, fn dur -> Authority.must(DateTime.now()) + int_div(Duration.to_milliseconds(dur), 1000))
     pwait_loop(storage, ctx.workflow_id, signal_type, deadline)
   end
 
   pfn pwait_loop(storage : s, workflow_id : String, signal_type : String, deadline : Option(Int)) do
-    let now_ts = DateTime.now()
+    let now_ts = Authority.must(DateTime.now())
     let timed_out = match deadline do
       None    -> false
       Some(d) -> now_ts >= d
@@ -209,11 +209,11 @@ mod Conduit.WorkflowContext do
   -- Private helpers
   -- ─────────────────────────────────────────────────────────────
 
-  pfn pvault_key(workflow_id : String) do
+  pfn pvault_key(workflow_id : String) : Vault(String) do
     let name = "conduit_wf_" ++ workflow_id
-    match Vault.whereis(name) do
+    match Authority.must(Vault.whereis(name)) do
       Some(tbl) -> tbl
-      None      -> Vault.new(name)
+      None      -> Authority.must(Vault.new(name))
     end
   end
 

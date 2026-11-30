@@ -3,4 +3,5 @@
 -- which prevents the monomorphization pass from resolving polymorphic
 -- storage call sites.
 mod DeterministicAppTest do
+  needs IO.Mut
 end

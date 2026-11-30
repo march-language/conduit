@@ -237,8 +237,8 @@ mod Conduit.API do
   `storage`       — storage backend
   """
   fn start_workflow(workflow_type : String, input_json : String, storage : s) : Result(WorkflowHandle, String) do
-    let id      = uuid_v7(())
-    let now     = DateTime.from_timestamp(DateTime.now())
+    let id      = UUID.to_string(Authority.must(UUID.v7()))
+    let now     = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let config  = match Conduit.WorkflowRegistry.lookup_config(workflow_type) do
       None    -> Conduit.WorkflowConfig.default()
       Some(c) -> c
@@ -292,7 +292,7 @@ mod Conduit.API do
   `storage`      — storage backend
   """
   fn signal_workflow(workflow_id : String, signal_type : String, payload_json : String, storage : s) : Result(Int, String) do
-    let now = DateTime.from_timestamp(DateTime.now())
+    let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
     let signal : Conduit.WorkflowSignal = {
       id: 0,
       workflow_id: workflow_id,
