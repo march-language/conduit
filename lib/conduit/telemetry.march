@@ -74,7 +74,7 @@ mod Conduit.Telemetry do
 
   Registering under the same `name` replaces the previous handler.
   """
-  fn attach(name : String, handler_fn : ConduitTelemetryEvent -> ()) : () do
+  fn attach(name : String, handler_fn : ConduitTelemetryEvent -> () needs c) : () do
     Vault.set(ptable(), name, handler_fn)
   end
 

@@ -31,7 +31,7 @@ mod Conduit.CronRegistry do
   Workers and the cron scheduler use this to retrieve the performer function
   and its associated config without re-querying the DB.
   """
-  fn lookup(cron_type : String) : Option(Entry) do
+  fn lookup(cron_type : String) : (Option(Entry) needs IO) do
     match Vault.get(registry_key(), cron_type) do
       None    -> None
       Some(e) -> Some({ config: e.config, performer: e.performer })

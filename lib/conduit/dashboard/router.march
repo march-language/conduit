@@ -38,7 +38,7 @@ mod Conduit.Dashboard.Router do
     GET  /fragments/summary|cluster — overview panels (HTML), loaded by the overview shell
     GET  /api/summary               — JSON summary for polling
   """
-  fn handle(storage : s, auth, base_path : String, conn : Conn) do
+  fn handle(storage : s, auth, base_path : String, conn : Conn needs c) do
     if Conduit.Dashboard.Auth.check(auth, conn) do
       let method   : Atom         = HttpServer.method(conn)
       let segments : List(String) = HttpServer.path_info(conn)

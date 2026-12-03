@@ -23,7 +23,7 @@ mod Conduit.Pruner do
 
   Returns the task handle.  Keep it alive for the lifetime of the node.
   """
-  fn start(storage : s, retention : Conduit.RetentionConfig) : Task(()) do
+  fn start(storage : s, retention : Conduit.RetentionConfig) : (Task(()) needs IO) do
     Authority.must(Task.async(fn () -> ppruner_loop(storage, retention, 0)))
   end
 

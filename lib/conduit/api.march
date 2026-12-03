@@ -21,7 +21,7 @@ mod Conduit.API do
     let storage = { repo: MyApp.Repo }
     Conduit.start(Conduit.Config.default(), storage)
   """
-  fn start(config : Conduit.Config, storage : s) : List(Task(())) do
+  fn start(config : Conduit.Config, storage : s) : (List(Task(())) needs IO) do
     -- Register the built-in workflow runner performer (closes over storage).
     Conduit.Queue.register_performer(
       Conduit.WorkflowRunner.job_type(),

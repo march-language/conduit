@@ -198,7 +198,7 @@ mod Conduit.Queue do
   timeout, DLQ, callbacks) without re-querying the DB.  If the job type is not
   registered, the worker falls back to `JobConfig.default()`.
   """
-  fn lookup_config(job_type : String) : Option(Conduit.JobConfig) do
+  fn lookup_config(job_type : String) : (Option(Conduit.JobConfig) needs IO) do
     Vault.get(cfg_registry_key(), "cfg:" ++ job_type)
   end
 
