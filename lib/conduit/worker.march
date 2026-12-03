@@ -31,7 +31,7 @@ mod Conduit.Worker do
   Returns all task handles.  In production, wrap these in a supervisor for
   auto-restart on unexpected panics.
   """
-  fn start_workers(storage : s, queue : String, count : Int, poll_interval_ms : Int) : List(Task(())) do
+  fn start_workers(storage : s, queue : String, count : Int, poll_interval_ms : Int) : (List(Task(())) needs IO) do
     Logger.debug("conduit: start_workers queue=" ++ queue ++ " count=" ++ int_to_string(count))
     let workers = List.range(0, count - 1)
       |> List.map(fn _ ->

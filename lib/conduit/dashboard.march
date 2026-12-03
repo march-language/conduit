@@ -42,7 +42,7 @@ mod Conduit.Dashboard do
   `storage` — any `Conduit.Storage` impl
   `auth`    — `Auth.None | Auth.Token(t) | Auth.Fn(f)`
   """
-  fn start_standalone(port : Int, storage, auth) : Task(()) do
+  fn start_standalone(port : Int, storage, auth : Conduit.Auth needs c) : (Task(()) needs (c, IO)) needs c do
     let base_path = "/conduit"
     Authority.must(Task.async(fn () -> prun_server(port, storage, auth, base_path)))
   end

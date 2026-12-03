@@ -21,7 +21,9 @@ jobs:
       - name: Set up March
         uses: march-language/setup-march@main
         with:
-          march-version: v0.8.0
+          # TEMPORARY until v0.9.0 is tagged: march main at the commit this PR was
+          # checked against. Set back to v0.9.0 before merging.
+          march-version: 97f46420729cbac426a3cb3b330da3e2f893ce3c
 
       # setup-march builds into ~/.local/march, but forge looks for the
       # .march-version pin under ~/.march/versions and, finding nothing,
