@@ -7,4 +7,6 @@ author = "Chase Gilliam"
 license = "MIT"
 
 [deps]
-depot = { registry = "forge", version = "0.4.0" }
+# TEMPORARY until depot 0.4.1 is published (march-language/depot#9): set back to
+# { registry = "forge", version = "0.4.1" } before merging.
+depot = { git = "https://github.com/march-language/depot.git", rev = "7e4469b0e7287b9dea23bc10954836c8df6e7f86" }
