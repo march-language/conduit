@@ -125,7 +125,7 @@ mod Conduit.API do
       SendWelcomeEmail.config(SendWelcomeEmail)
     )
   """
-  fn register(job_type : String, performer : String -> Result((), Conduit.ConduitError), config : JobConfig) : () do
+  fn register(job_type : String, performer : String -> Result((), Conduit.ConduitError) needs c, config : JobConfig) : () do
     Conduit.Queue.register_performer(job_type, performer, config)
   end
 
@@ -133,7 +133,7 @@ mod Conduit.API do
   Register a job performer using default config. Convenience wrapper for jobs
   that don't override fn config.
   """
-  fn register_default(job_type : String, performer : String -> Result((), Conduit.ConduitError)) : () do
+  fn register_default(job_type : String, performer : String -> Result((), Conduit.ConduitError) needs c) : () do
     Conduit.Queue.register_performer(job_type, performer, Conduit.JobConfig.default())
   end
 
@@ -159,7 +159,7 @@ mod Conduit.API do
       fn _payload -> HourlyCleanupJob.perform(HourlyCleanupJob) end
     )
   """
-  fn register_cron(cron_type : String, config : CronConfig, performer : String -> Result((), Conduit.ConduitError)) : () do
+  fn register_cron(cron_type : String, config : CronConfig, performer : String -> Result((), Conduit.ConduitError) needs c) : () do
     Conduit.CronRegistry.register(cron_type, config, performer)
   end
 

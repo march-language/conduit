@@ -48,7 +48,7 @@ mod Conduit.Backoff do
 
       let my_backoff = Conduit.Backoff.custom(fn att -> att * 2000)
   """
-  fn custom(f : Int -> Int) do
+  fn custom(f : Int -> Int needs c) do
     ConduitCustom(f)
   end
 

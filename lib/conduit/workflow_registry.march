@@ -5,7 +5,7 @@ mod Conduit.WorkflowRegistry do
 
   fn register(
     workflow_type : String,
-    runner        : String -> Conduit.WorkflowContext -> Result(String, Conduit.WorkflowError),
+    runner        : String -> Conduit.WorkflowContext -> Result(String, Conduit.WorkflowError) needs c,
     config        : Conduit.WorkflowConfig
   ) : () do
     Vault.set(fn_registry_key(), "fn:" ++ workflow_type, runner)

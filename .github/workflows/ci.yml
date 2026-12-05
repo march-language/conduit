@@ -70,5 +70,13 @@ jobs:
       - name: Build
         run: forge build
 
+      # Calls each public callback parameter with a callback that uses a
+      # capability; test modules are not held to the library's signatures, so
+      # `forge test` cannot catch a parameter that rejects them. See the file.
+      - name: Check callers that pass capturing callbacks
+        run: |
+          depot=$(sed -n 's/^depot *=.*version *= *"\([^"]*\)".*/\1/p' forge.toml)
+          MARCH_LIB_PATH="$PWD/lib:$HOME/.march/cas/deps/depot/$depot/lib" march --check ci/callback_captures.march
+
       - name: Test
         run: forge test --release
