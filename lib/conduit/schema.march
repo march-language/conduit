@@ -3,7 +3,7 @@ mod Conduit.Schema do
     { validator: None }
   end
 
-  fn build(f : a -> Result((), String)) : Conduit.Schema(a) do
+  fn build(f : a -> Result((), String) needs c) : (Conduit.Schema(a) needs c) do
     { validator: Some(f) }
   end
 

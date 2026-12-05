@@ -21,7 +21,7 @@ mod Conduit.CronRegistry do
   Calling `register` a second time with the same `cron_type` overwrites the
   previous entry — useful for testing but avoid in production.
   """
-  fn register(cron_type : String, config : Conduit.CronConfig, performer : String -> Result((), Conduit.ConduitError)) : () do
+  fn register(cron_type : String, config : Conduit.CronConfig, performer : String -> Result((), Conduit.ConduitError) needs c) : () do
     Vault.set(registry_key(), cron_type, { config: config, performer: performer })
   end
 

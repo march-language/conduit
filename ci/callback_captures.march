@@ -1,0 +1,38 @@
+-- ci/callback_captures.march: calls conduit's public callback parameters with
+-- callbacks that use a capability, checked by CI with `march --check` (see
+-- .github/workflows/ci.yml). Test modules are not held to a library's written
+-- signatures, so `forge test` cannot catch this.
+--
+-- Every callback here reaches IO.Console through `logged`. Since March 0.9.0
+-- a callback parameter written bare (`performer : String -> Result(...)`)
+-- captures nothing and rejects these calls with `capture_into_pure`; the
+-- parameters take a capture variable instead (`... needs c`).
+mod Ci.CallbackCaptures do
+  needs IO.Console
+
+  pfn logged(s : String) : String do
+    let _ = if String.is_empty(s) do println("unreachable") else Ok(()) end
+    s
+  end
+
+  fn jobs() : () do
+    Conduit.API.register("A", fn p -> match logged(p) do _ -> Ok(()) end, Conduit.JobConfig.default())
+    Conduit.API.register_default("B", fn p -> match logged(p) do _ -> Ok(()) end)
+    Conduit.API.register_cron("C", Conduit.CronConfig.default(), fn p -> match logged(p) do _ -> Ok(()) end)
+    Conduit.CronRegistry.register("D", Conduit.CronConfig.default(), fn p -> match logged(p) do _ -> Ok(()) end)
+  end
+
+  fn workflows() : () do
+    Conduit.WorkflowRegistry.register("W", fn input -> fn ctx -> Ok(logged(input)), Conduit.WorkflowConfig.default())
+  end
+
+  fn schema() do
+    let s = Conduit.Schema.build(fn x -> match logged(x) do _ -> Ok(()) end)
+    Conduit.Schema.validate(s, "x")
+  end
+
+  fn backoff() do
+    let b = Conduit.Backoff.custom(fn att -> String.byte_size(logged(int_to_string(att))))
+    Conduit.Backoff.delay(b, 1)
+  end
+end
