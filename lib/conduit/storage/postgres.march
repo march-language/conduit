@@ -28,13 +28,16 @@
 --
 -- Schema: priv/migrations/001_conduit_schema.sql
 mod Conduit.Storage.Postgres do
+
   needs IO.Mut
   needs IO.Clock
+
   use Conduit
   import Connection
   import Db
   import Message
   import Pool
+
   needs IO.Random
   needs IO.NetConnect
   needs IO.Spawn
@@ -50,9 +53,16 @@ mod Conduit.Storage.Postgres do
     direct   : Bool
   }
 
-  doc "Build a Store from explicit connection parameters."
+  doc """Build a Store from explicit connection parameters."""
   fn new(host : String, port : Int, user : String, database : String, password : Option(String)) : Store do
-    { host: host, port: port, user: user, database: database, password: password, direct: false }
+    {
+      host: host,
+      port: port,
+      user: user,
+      database: database,
+      password: password,
+      direct: false
+    }
   end
 
   doc """
@@ -64,12 +74,26 @@ mod Conduit.Storage.Postgres do
   fine for dashboard-rate traffic, not for a worker's hot path.
   """
   fn new_direct(host : String, port : Int, user : String, database : String, password : Option(String)) : Store do
-    { host: host, port: port, user: user, database: database, password: password, direct: true }
+    {
+      host: host,
+      port: port,
+      user: user,
+      database: database,
+      password: password,
+      direct: true
+    }
   end
 
-  doc "Build a Store for a database on localhost:5432 with no password (trust auth)."
+  doc """Build a Store for a database on localhost:5432 with no password (trust auth)."""
   fn local(user : String, database : String) : Store do
-    { host: "127.0.0.1", port: 5432, user: user, database: database, password: None, direct: false }
+    {
+      host: "127.0.0.1",
+      port: 5432,
+      user: user,
+      database: database,
+      password: None,
+      direct: false
+    }
   end
 
   -- Every clock read in this module goes through here, the impl methods
@@ -85,13 +109,24 @@ mod Conduit.Storage.Postgres do
   -- ─────────────────────────────────────────────────────────────
 
   pfn pconn_config(self : Store) do
-    { host: self.host, port: self.port, user: self.user,
-      database: self.database, password: self.password }
+    {
+      host: self.host,
+      port: self.port,
+      user: self.user,
+      database: self.database,
+      password: self.password
+    }
   end
 
   -- Identifies a unique backing database (one pool per host/port/db/user).
   pfn psig(self : Store) : String do
-    self.host ++ ":" ++ int_to_string(self.port) ++ "/" ++ self.database ++ "@" ++ self.user
+    self.host ++
+    ":" ++
+    int_to_string(self.port) ++
+    "/" ++
+    self.database ++
+    "@" ++
+    self.user
   end
 
   -- ── Data-path connections (pooled) ──────────────────────────
@@ -101,8 +136,8 @@ mod Conduit.Storage.Postgres do
 
   pfn ppool_table() : Vault(Pid(PoolState)) do
     match Authority.must(Vault.whereis("conduit_pg_pools")) do
-      Some(t) -> t
-      None    -> Authority.must(Vault.new("conduit_pg_pools"))
+    Some(t) -> t
+    None -> Authority.must(Vault.new("conduit_pg_pools"))
     end
   end
 
@@ -151,7 +186,11 @@ mod Conduit.Storage.Postgres do
   end
 
   pfn pwith_conn(self : Store, f) do
-    if self.direct do pwith_direct_conn(self, f) else pwith_pooled_conn(self, f) end
+    if self.direct do
+      pwith_direct_conn(self, f)
+    else
+      pwith_pooled_conn(self, f)
+    end
   end
 
   -- direct stores: one connection per operation, closed afterwards. Same shape
@@ -159,23 +198,25 @@ mod Conduit.Storage.Postgres do
   -- needs no actors.
   pfn pwith_direct_conn(self : Store, f) do
     match Connection.connect(pconn_config(self)) do
-      Err(e)  -> Err("direct connect: " ++ e)
-      Ok(raw) ->
-        let conn = Db.from_postgres(raw)
-        let result = f(conn)
-        let _ = Db.close(conn)
-        result
+    Err(e) -> Err("direct connect: " ++ e)
+    Ok(raw) -> do
+      let conn = Db.from_postgres(raw)
+      let result = f(conn)
+      let _ = Db.close(conn)
+      result
+    end
     end
   end
 
   pfn pwith_pooled_conn(self : Store, f) do
     let pool = pget_or_start_pool(self)
     match Pool.checkout(pool) do
-      Err(e)   -> Err("pool checkout: " ++ e)
-      Ok(conn) ->
-        let result = f(conn)
-        let _ = Pool.checkin(pool, conn)
-        result
+    Err(e) -> Err("pool checkout: " ++ e)
+    Ok(conn) -> do
+      let result = f(conn)
+      let _ = Pool.checkin(pool, conn)
+      result
+    end
     end
   end
 
@@ -190,8 +231,8 @@ mod Conduit.Storage.Postgres do
 
   pfn plock_table() : Vault(DbConn) do
     match Authority.must(Vault.whereis("conduit_pg_lockconns")) do
-      Some(t) -> t
-      None    -> Authority.must(Vault.new("conduit_pg_lockconns"))
+    Some(t) -> t
+    None -> Authority.must(Vault.new("conduit_pg_lockconns"))
     end
   end
 
@@ -204,25 +245,29 @@ mod Conduit.Storage.Postgres do
   pfn pwith_lock_conn(self : Store, lock_id : Int, f) do
     let tbl = plock_table()
     let key = plock_key(self, lock_id)
-    let conn_res = match Vault.get(tbl, key) do
+    let conn_res =
+      match Vault.get(tbl, key) do
       Some(c) -> Ok(c)
-      None    ->
+      None -> do
         match Connection.connect(pconn_config(self)) do
-          Err(e)   -> Err("lock connect: " ++ e)
-          Ok(raw)  -> Ok(ppublish_lock_conn(tbl, key, Db.from_postgres(raw)))
+        Err(e) -> Err("lock connect: " ++ e)
+        Ok(raw) -> Ok(ppublish_lock_conn(tbl, key, Db.from_postgres(raw)))
         end
-    end
+      end
+      end
     match conn_res do
-      Err(e)   -> Err(e)
-      Ok(conn) ->
-        let result = f(conn)
-        match result do
-          Err(_) ->
-            pdrop_lock_conn_if_current(tbl, key, conn)
-            let _ = Db.close(conn)
-            result
-          Ok(_) -> result
-        end
+    Err(e) -> Err(e)
+    Ok(conn) -> do
+      let result = f(conn)
+      match result do
+      Err(_) -> do
+        pdrop_lock_conn_if_current(tbl, key, conn)
+        let _ = Db.close(conn)
+        result
+      end
+      Ok(_) -> result
+      end
+    end
     end
   end
 
@@ -258,14 +303,17 @@ mod Conduit.Storage.Postgres do
   -- needs two tasks using one lock id at once; conduit runs one task per id.)
   pfn pdrop_lock_conn_if_current(tbl : Vault(DbConn), key : String, conn : DbConn) : Unit do
     match Vault.get(tbl, key) do
-      Some(cur) ->
-        if psame_session(cur, conn) do
+    Some(cur) -> do
+      if psame_session(cur, conn) do
+        do
           let _ = Vault.drop(tbl, key)
           ()
-        else
-          ()
         end
-      None -> ()
+      else
+        ()
+      end
+    end
+    None -> ()
     end
   end
 
@@ -274,8 +322,8 @@ mod Conduit.Storage.Postgres do
   -- identity: the OS reuses it as soon as a connection is closed.
   pfn psame_session(a : DbConn, b : DbConn) : Bool do
     match (a, b) do
-      (PostgresConn(x), PostgresConn(y)) -> x.pid == y.pid && x.secret_key == y.secret_key
-      _ -> false
+    (PostgresConn(x), PostgresConn(y)) -> x.pid == y.pid && x.secret_key == y.secret_key
+    _ -> false
     end
   end
 
@@ -283,37 +331,46 @@ mod Conduit.Storage.Postgres do
   pfn pexec(self : Store, sql : String, params) : Result((), String) do
     pwith_conn(self, fn conn ->
       match Db.exec(conn, sql, params) do
-        Err(e) -> Err(e)
-        Ok(_)  -> Ok(())
-      end)
+      Err(e) -> Err(e)
+      Ok(_) -> Ok(())
+      end
+    )
   end
 
   -- ─────────────────────────────────────────────────────────────
   -- Parameter helpers
   -- ─────────────────────────────────────────────────────────────
 
-  pfn ptxt_int(n : Int) do ParamText(int_to_string(n)) end
-  pfn ptxt_ts(dt : DateTime) do ParamText(int_to_string(DateTime.to_timestamp(dt))) end
-  pfn pbool(b : Bool) do ParamText(if b do "true" else "false" end) end
+  pfn ptxt_int(n : Int) do
+    ParamText(int_to_string(n))
+  end
+
+  pfn ptxt_ts(dt : DateTime) do
+    ParamText(int_to_string(DateTime.to_timestamp(dt)))
+  end
+
+  pfn pbool(b : Bool) do
+    ParamText(if b do "true" else "false" end)
+  end
 
   pfn popt_int(o : Option(Int)) do
     match o do
-      None    -> ParamNull
-      Some(n) -> ParamText(int_to_string(n))
+    None -> ParamNull
+    Some(n) -> ParamText(int_to_string(n))
     end
   end
 
   pfn popt_txt(o : Option(String)) do
     match o do
-      None    -> ParamNull
-      Some(s) -> ParamText(s)
+    None -> ParamNull
+    Some(s) -> ParamText(s)
     end
   end
 
   pfn popt_ts(o : Option(DateTime)) do
     match o do
-      None     -> ParamNull
-      Some(dt) -> ParamText(int_to_string(DateTime.to_timestamp(dt)))
+    None -> ParamNull
+    Some(dt) -> ParamText(int_to_string(DateTime.to_timestamp(dt)))
     end
   end
 
@@ -326,49 +383,51 @@ mod Conduit.Storage.Postgres do
   end
 
   pfn pencode_str_list(xs : List(String)) : String do
-    "[" ++ String.join(List.map(xs, fn s -> "\"" ++ pjson_escape(s) ++ "\""), ",") ++ "]"
+    "[" ++
+    String.join(List.map(xs, fn s -> "\"" ++ pjson_escape(s) ++ "\""), ",") ++
+    "]"
   end
 
   pfn pdecode_str_list(s : String) : List(String) do
     let n = String.byte_size(s)
     if n < 2 do
-      Nil
+      []
     else
-      pscan_strs(string_chars(String.slice_bytes(s, 1, n - 2)), Nil)
+      pscan_strs(string_chars(String.slice_bytes(s, 1, n - 2)), [])
     end
   end
 
   -- Walk characters, collecting each double-quoted string literal.
   pfn pscan_strs(cs : List(String), acc : List(String)) : List(String) do
     match cs do
-      Nil -> List.reverse(acc)
-      Cons(c, rest) ->
-        if c == "\"" do
+    Nil -> List.reverse(acc)
+    Cons(c, rest) -> do
+      if c == "\"" do
+        do
           let (str, after) = pread_str(rest, "")
           pscan_strs(after, Cons(str, acc))
-        else
-          pscan_strs(rest, acc)
         end
+      else
+        pscan_strs(rest, acc)
+      end
+    end
     end
   end
 
   -- Read one string literal up to the next unescaped quote.
   pfn pread_str(cs : List(String), acc : String) : (String, List(String)) do
     match cs do
-      Nil -> (acc, Nil)
-      Cons(c, rest) ->
-        if c == "\\" do
-          match rest do
-            Nil          -> (acc, Nil)
-            Cons(c2, r2) -> pread_str(r2, acc ++ c2)
-          end
-        else
-          if c == "\"" do
-            (acc, rest)
-          else
-            pread_str(rest, acc ++ c)
-          end
+    Nil -> (acc, [])
+    Cons(c, rest) -> do
+      if c == "\\" do
+        match rest do
+        Nil -> (acc, [])
+        Cons(c2, r2) -> pread_str(r2, acc ++ c2)
         end
+      else
+        if c == "\"" do (acc, rest) else pread_str(rest, acc ++ c) end
+      end
+    end
     end
   end
 
@@ -378,45 +437,50 @@ mod Conduit.Storage.Postgres do
 
   pfn pcell(cells : List(Option(String)), i : Int) : Option(String) do
     match List.nth_opt(cells, i) do
-      Some(c) -> c
-      None    -> None
+    Some(c) -> c
+    None -> None
     end
   end
 
-  pfn preq_str(o : Option(String)) : String do unwrap_or(o, "") end
+  pfn preq_str(o : Option(String)) : String do
+    unwrap_or(o, "")
+  end
 
   pfn preq_int(o : Option(String)) : Int do
     match o do
-      None    -> 0
-      Some(s) -> unwrap_or(string_to_int(s), 0)
+    None -> 0
+    Some(s) -> unwrap_or(string_to_int(s), 0)
     end
   end
 
-  pfn preq_ts(o : Option(String)) : DateTime do DateTime.from_timestamp(preq_int(o)) end
+  pfn preq_ts(o : Option(String)) : DateTime do
+    DateTime.from_timestamp(preq_int(o))
+  end
 
   pfn popt_ts_dec(o : Option(String)) : Option(DateTime) do
     match o do
-      None    -> None
-      Some(s) ->
-        match string_to_int(s) do
-          None    -> None
-          Some(n) -> Some(DateTime.from_timestamp(n))
-        end
+    None -> None
+    Some(s) -> do
+      match string_to_int(s) do
+      None -> None
+      Some(n) -> Some(DateTime.from_timestamp(n))
+      end
+    end
     end
   end
 
   -- Postgres returns BOOLEAN in text format as 't' / 'f'.
   pfn pdecode_bool(o : Option(String)) : Bool do
     match o do
-      Some(s) -> s == "t" || s == "true" || s == "1"
-      None    -> false
+    Some(s) -> s == "t" || s == "true" || s == "1"
+    None -> false
     end
   end
 
   pfn popt_int_dec(o : Option(String)) : Option(Int) do
     match o do
-      None    -> None
-      Some(s) -> string_to_int(s)
+    None -> None
+    Some(s) -> string_to_int(s)
     end
   end
 
@@ -609,7 +673,9 @@ mod Conduit.Storage.Postgres do
   end
 
   -- Standard dashboard page size.
-  pfn ppage_size() : Int do 25 end
+  pfn ppage_size() : Int do
+    25
+  end
 
   -- Dead-letter INSERT helpers.
   pfn pdl_insert_sql() : String do
@@ -617,7 +683,8 @@ mod Conduit.Storage.Postgres do
   end
 
   pfn pdl_params(dl) do
-    [ ParamText(dl.id),
+    [
+      ParamText(dl.id),
       ParamText(dl.job_id),
       ParamText(dl.queue),
       ParamText(dl.job_type),
@@ -630,7 +697,8 @@ mod Conduit.Storage.Postgres do
       pbool(dl.reviewed),
       popt_txt(dl.reviewed_by),
       popt_ts(dl.reviewed_at),
-      ptxt_int(dl.retry_count) ]
+      ptxt_int(dl.retry_count)
+    ]
   end
 
   -- ═══════════════════════════════════════════════════════════════
@@ -1304,4 +1372,5 @@ mod Conduit.Storage.Postgres do
         end)
     end
   end
+
 end

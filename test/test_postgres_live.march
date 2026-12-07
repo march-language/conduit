@@ -7,6 +7,7 @@
 --   createdb conduit_test
 --   psql -d conduit_test -f priv/migrations/001_conduit_schema.sql
 mod ConduitPostgresLiveTest do
+
   needs IO.Clock
   needs IO.Mut
   needs IO.Process
@@ -18,7 +19,9 @@ mod ConduitPostgresLiveTest do
   use Conduit
   import Connection
 
-  pfn puser() : String do Authority.must(Env.get("USER", "postgres")) end
+  pfn puser() : String do
+    Authority.must(Env.get("USER", "postgres"))
+  end
 
   pfn pstore() do
     Conduit.Storage.Postgres.local(puser(), "conduit_test")
@@ -27,13 +30,25 @@ mod ConduitPostgresLiveTest do
   -- Connect and TRUNCATE the job tables for a clean slate.
   -- Returns Err if the DB is unreachable (tests treat that as "skip").
   pfn psetup() : Result((), String) do
-    match Connection.connect({ host: "127.0.0.1", port: 5432, user: puser(),
-                               database: "conduit_test", password: None }) do
-      Err(e)   -> Err(e)
-      Ok(conn) ->
-        let _ = Connection.simple_query(conn, "TRUNCATE conduit_jobs, conduit_dead_letters, conduit_cron_schedules, conduit_workflows, conduit_checkpoints, conduit_workflow_signals, conduit_workers, conduit_rate_limit_buckets CASCADE")
-        let _ = Connection.close(conn)
-        Ok(())
+    match Connection.connect(
+      {
+        host: "127.0.0.1",
+        port: 5432,
+        user: puser(),
+        database: "conduit_test",
+        password: None
+      }
+    ) do
+    Err(e) -> Err(e)
+    Ok(conn) -> do
+      let _ =
+        Connection.simple_query(
+          conn,
+          "TRUNCATE conduit_jobs, conduit_dead_letters, conduit_cron_schedules, conduit_workflows, conduit_checkpoints, conduit_workflow_signals, conduit_workers, conduit_rate_limit_buckets CASCADE"
+        )
+      let _ = Connection.close(conn)
+      Ok(())
+    end
     end
   end
 
@@ -42,53 +57,90 @@ mod ConduitPostgresLiveTest do
   pfn pmk_job(id : String, queue : String, priority : Int, run_offset : Int) : Conduit.JobRow do
     let now = Authority.must(DateTime.now())
     {
-      id: id, queue: queue, job_type: "TestJob", payload: "{}",
-      status: "pending", attempt: 0, max_attempts: 3, priority: priority,
-      backoff: "exponential", dead_letter_queue: None,
+      id: id,
+      queue: queue,
+      job_type: "TestJob",
+      payload: "{}",
+      status: "pending",
+      attempt: 0,
+      max_attempts: 3,
+      priority: priority,
+      backoff: "exponential",
+      dead_letter_queue: None,
       inserted_at: DateTime.from_timestamp(now),
       scheduled_at: DateTime.from_timestamp(now),
       run_at: DateTime.from_timestamp(now + run_offset),
-      started_at: None, completed_at: None, heartbeat_at: None,
-      worker_id: None, unique_key: None, errors: Nil, tags: Nil
+      started_at: None,
+      completed_at: None,
+      heartbeat_at: None,
+      worker_id: None,
+      unique_key: None,
+      errors: [],
+      tags: []
     }
   end
 
   -- Build a CronSchedule whose next_run_at is now + offset seconds.
   pfn pmk_cron(id : String, next_offset : Int) : Conduit.CronSchedule do
     {
-      id: id, job_type: "CronJob", schedule: "* * * * *", timezone: "UTC",
-      queue: "default", payload: "{}", overlap: "skip", enabled: true,
-      last_run_at: None, last_job_id: None,
+      id: id,
+      job_type: "CronJob",
+      schedule: "* * * * *",
+      timezone: "UTC",
+      queue: "default",
+      payload: "{}",
+      overlap: "skip",
+      enabled: true,
+      last_run_at: None,
+      last_job_id: None,
       next_run_at: Some(DateTime.from_timestamp(Authority.must(DateTime.now()) + next_offset)),
-      tags: Nil, jitter_ms: None
+      tags: [],
+      jitter_ms: None
     }
   end
 
   -- Build a running WorkflowRow.
   pfn pmk_workflow(id : String) : Conduit.WorkflowRow do
     {
-      id: id, workflow_type: "TestWf", parent_id: None, input: "{}",
-      output: None, status: "running",
+      id: id,
+      workflow_type: "TestWf",
+      parent_id: None,
+      input: "{}",
+      output: None,
+      status: "running",
       started_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
-      completed_at: None, timeout_at: None, error: None, error_at: None,
-      tags: Nil, meta: "{}"
+      completed_at: None,
+      timeout_at: None,
+      error: None,
+      error_at: None,
+      tags: [],
+      meta: "{}"
     }
   end
 
   -- Build a pending WorkflowSignal for an existing workflow.
   pfn pmk_signal(wf_id : String, stype : String) : Conduit.WorkflowSignal do
     {
-      id: 0, workflow_id: wf_id, signal_type: stype, payload: "{}",
-      status: "pending", sent_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
-      delivered_at: None, expires_at: None, sent_by: None
+      id: 0,
+      workflow_id: wf_id,
+      signal_type: stype,
+      payload: "{}",
+      status: "pending",
+      sent_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
+      delivered_at: None,
+      expires_at: None,
+      sent_by: None
     }
   end
 
   -- Build a running NodeInfo; last_seen_at = now + offset seconds.
   pfn pmk_node(id : String, last_seen_offset : Int) : Conduit.NodeInfo do
     {
-      id: id, hostname: "host1", pid: 4321,
-      queues: Cons("default", Nil), pool_size: 4,
+      id: id,
+      hostname: "host1",
+      pid: 4321,
+      queues: ["default"],
+      pool_size: 4,
       started_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
       last_seen_at: DateTime.from_timestamp(Authority.must(DateTime.now()) + last_seen_offset),
       status: "running"
@@ -97,61 +149,83 @@ mod ConduitPostgresLiveTest do
 
   -- Run a no-param query returning a single boolean cell; "t" => true.
   pfn pquery_bool(conn, sql : String) : Bool do
-    match Connection.exec_prepared(conn, sql, Nil) do
-      Err(_)  -> false
-      Ok(res) ->
-        match res.rows do
-          Nil          -> false
-          Cons(row, _) ->
-            match List.nth_opt(row, 0) do
-              Some(Some(s)) -> s == "t"
-              _             -> false
-            end
+    match Connection.exec_prepared(conn, sql, []) do
+    Err(_) -> false
+    Ok(res) -> do
+      match res.rows do
+      Nil -> false
+      Cons(row, _) -> do
+        match List.nth_opt(row, 0) do
+        Some(Some(s)) -> s == "t"
+        _ -> false
         end
+      end
+      end
+    end
     end
   end
 
   -- Build a DeadLetter for an existing job.
   pfn pmk_dl(id : String, job_id : String) : Conduit.DeadLetter do
     {
-      id: id, job_id: job_id, queue: "default", job_type: "TestJob",
-      payload: "{}", errors: Cons("boom", Nil), attempts: 3,
-      first_attempted_at: None, last_attempted_at: None,
+      id: id,
+      job_id: job_id,
+      queue: "default",
+      job_type: "TestJob",
+      payload: "{}",
+      errors: ["boom"],
+      attempts: 3,
+      first_attempted_at: None,
+      last_attempted_at: None,
       discarded_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
-      reviewed: false, reviewed_by: None, reviewed_at: None, retry_count: 0
+      reviewed: false,
+      reviewed_by: None,
+      reviewed_at: None,
+      retry_count: 0
     }
   end
 
   test "postgres: enqueue then fetch_next claims the job as running" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("j1", "default", 0, 0))
-        match Conduit.Storage.fetch_next(store, "default") do
-          Err(e)        -> Test.assert_true(false, "fetch_next errored: " ++ e)
-          Ok(None)      -> Test.assert_true(false, "expected a job, got None")
-          Ok(Some(job)) ->
-            Test.assert_eq_str(job.id, "j1", "id round-trips")
-            Test.assert_eq_str(job.status, "running", "claimed as running")
-            Test.assert_eq_str(job.job_type, "TestJob", "job_type round-trips")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("j1", "default", 0, 0))
+      match Conduit.Storage.fetch_next(store, "default") do
+      Err(e) -> Test.assert_true(false, "fetch_next errored: " ++ e)
+      Ok(None) -> Test.assert_true(false, "expected a job, got None")
+      Ok(Some(job)) -> do
+        Test.assert_eq_str(job.id, "j1", "id round-trips")
+        Test.assert_eq_str(job.status, "running", "claimed as running")
+        Test.assert_eq_str(job.job_type, "TestJob", "job_type round-trips")
+      end
+      end
+    end
     end
   end
 
   test "postgres: a direct (pool-less) store enqueues and fetches the same as a pooled one" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = Conduit.Storage.Postgres.new_direct("127.0.0.1", 5432, puser(), "conduit_test", None)
-        let _ = Conduit.Storage.enqueue(store, pmk_job("d1", "default", 0, 0))
-        match Conduit.Storage.fetch_next(store, "default") do
-          Err(e)        -> Test.assert_true(false, "direct fetch_next errored: " ++ e)
-          Ok(None)      -> Test.assert_true(false, "direct: expected a job, got None")
-          Ok(Some(job)) ->
-            Test.assert_eq_str(job.id, "d1", "direct: id round-trips")
-            Test.assert_eq_str(job.status, "running", "direct: claimed as running")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store =
+        Conduit.Storage.Postgres.new_direct(
+          "127.0.0.1",
+          5432,
+          puser(),
+          "conduit_test",
+          None
+        )
+      let _ = Conduit.Storage.enqueue(store, pmk_job("d1", "default", 0, 0))
+      match Conduit.Storage.fetch_next(store, "default") do
+      Err(e) -> Test.assert_true(false, "direct fetch_next errored: " ++ e)
+      Ok(None) -> Test.assert_true(false, "direct: expected a job, got None")
+      Ok(Some(job)) -> do
+        Test.assert_eq_str(job.id, "d1", "direct: id round-trips")
+        Test.assert_eq_str(job.status, "running", "direct: claimed as running")
+      end
+      end
+    end
     end
   end
 
@@ -163,133 +237,173 @@ mod ConduitPostgresLiveTest do
   -- paths stay correct rather than proving the race happened.
   test "postgres: concurrent first callers of one signature all get a working pool" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = Conduit.Storage.Postgres.new("localhost", 5432, puser(), "conduit_test", None)
-        let tasks = List.map(List.range(0, 8), fn _ ->
-          Authority.must(Task.async(fn () -> Conduit.Storage.fetch_next(store, "pool-race"))))
-        let results = List.map(tasks, fn t -> Task.await(t))
-        let ok = List.all(results, fn r ->
+    Err(_) -> ()
+    Ok(_) -> do
+      let store =
+        Conduit.Storage.Postgres.new(
+          "localhost",
+          5432,
+          puser(),
+          "conduit_test",
+          None
+        )
+      let tasks =
+        List.map(
+          List.range(0, 8),
+          fn _ -> Authority.must(Task.async(fn () -> Conduit.Storage.fetch_next(store, "pool-race")))
+        )
+      let results = List.map(tasks, fn t -> Task.await(t))
+      let ok =
+        List.all(results, fn r ->
           match r do
-            Ok(Ok(None)) -> true
-            _            -> false
-          end)
-        Test.assert_true(ok, "every concurrent first caller gets a working pool")
-        let key = "localhost:5432/conduit_test@" ++ puser()
-        let found : Option(Vault(Pid(PoolState))) = Authority.must(Vault.whereis("conduit_pg_pools"))
-        match found do
-          None      -> Test.assert_true(false, "pool table exists after first use")
-          Some(tbl) -> Test.assert_true(Vault.has(tbl, key), "one pool is published for the signature")
-        end
+          Ok(Ok(None)) -> true
+          _ -> false
+          end
+        )
+      Test.assert_true(ok, "every concurrent first caller gets a working pool")
+      let key = "localhost:5432/conduit_test@" ++ puser()
+      let found : Option(Vault(Pid(PoolState))) = Authority.must(Vault.whereis("conduit_pg_pools"))
+      match found do
+      None -> Test.assert_true(false, "pool table exists after first use")
+      Some(tbl) -> do
+        Test.assert_true(
+          Vault.has(tbl, key),
+          "one pool is published for the signature"
+        )
+      end
+      end
+    end
     end
   end
 
   test "postgres: fetch_next on an empty queue returns None" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        match Conduit.Storage.fetch_next(pstore(), "default") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "expected None on empty queue")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      match Conduit.Storage.fetch_next(pstore(), "default") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "expected None on empty queue")
+      end
+    end
     end
   end
 
   test "postgres: a future-scheduled job is not fetched yet" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("future", "default", 0, 3600))
-        match Conduit.Storage.fetch_next(store, "default") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "future job should not be runnable")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("future", "default", 0, 3600))
+      match Conduit.Storage.fetch_next(store, "default") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "future job should not be runnable")
+      end
+    end
     end
   end
 
   test "postgres: mark_completed makes the job non-fetchable" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("j2", "default", 0, 0))
-        let _ = Conduit.Storage.mark_completed(store, "j2")
-        match Conduit.Storage.fetch_next(store, "default") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "completed job should not be fetchable")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("j2", "default", 0, 0))
+      let _ = Conduit.Storage.mark_completed(store, "j2")
+      match Conduit.Storage.fetch_next(store, "default") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "completed job should not be fetchable")
+      end
+    end
     end
   end
 
   test "postgres: fetch_next honours priority ordering" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("low", "default", 1, 0))
-        let _ = Conduit.Storage.enqueue(store, pmk_job("high", "default", 10, 0))
-        match Conduit.Storage.fetch_next(store, "default") do
-          Ok(Some(job)) -> Test.assert_eq_str(job.id, "high", "higher priority fetched first")
-          _             -> Test.assert_true(false, "expected a job")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("low", "default", 1, 0))
+      let _ = Conduit.Storage.enqueue(store, pmk_job("high", "default", 10, 0))
+      match Conduit.Storage.fetch_next(store, "default") do
+      Ok(Some(job)) -> Test.assert_eq_str(job.id, "high", "higher priority fetched first")
+      _ -> Test.assert_true(false, "expected a job")
+      end
+    end
     end
   end
 
   test "postgres: schedule_retry reschedules to pending and appends the error" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("j3", "default", 0, 0))
-        let _ = Conduit.Storage.fetch_next(store, "default")
-        let past = DateTime.from_timestamp(Authority.must(DateTime.now()) - 10)
-        let _ = Conduit.Storage.schedule_retry(store, "j3", "boom", past)
-        match Conduit.Storage.fetch_next(store, "default") do
-          Ok(Some(job)) ->
-            Test.assert_eq_str(job.id, "j3", "rescheduled job is fetchable")
-            Test.assert_true(List.length(job.errors) >= 1, "error was appended and decoded")
-          _ -> Test.assert_true(false, "expected the rescheduled job")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("j3", "default", 0, 0))
+      let _ = Conduit.Storage.fetch_next(store, "default")
+      let past = DateTime.from_timestamp(Authority.must(DateTime.now()) - 10)
+      let _ = Conduit.Storage.schedule_retry(store, "j3", "boom", past)
+      match Conduit.Storage.fetch_next(store, "default") do
+      Ok(Some(job)) -> do
+        Test.assert_eq_str(job.id, "j3", "rescheduled job is fetchable")
+        Test.assert_true(
+          List.length(job.errors) >= 1,
+          "error was appended and decoded"
+        )
+      end
+      _ -> Test.assert_true(false, "expected the rescheduled job")
+      end
+    end
     end
   end
 
   test "postgres: discard marks the job dead and non-fetchable" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("j4", "default", 0, 0))
-        let _ = Conduit.Storage.discard(store, "j4", "permanent failure")
-        match Conduit.Storage.fetch_next(store, "default") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "discarded job should not be fetchable")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("j4", "default", 0, 0))
+      let _ = Conduit.Storage.discard(store, "j4", "permanent failure")
+      match Conduit.Storage.fetch_next(store, "default") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "discarded job should not be fetchable")
+      end
+    end
     end
   end
 
   test "postgres: move_to_dead_letter inserts the DL row and marks the job dead" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("j5", "default", 0, 0))
-        let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
-        let dl = {
-          id: "dl5", job_id: "j5", queue: "default", job_type: "TestJob",
-          payload: "{}", errors: Cons("boom", Nil), attempts: 3,
-          first_attempted_at: None, last_attempted_at: None,
-          discarded_at: now, reviewed: false, reviewed_by: None,
-          reviewed_at: None, retry_count: 0
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("j5", "default", 0, 0))
+      let now = DateTime.from_timestamp(Authority.must(DateTime.now()))
+      let dl =
+        {
+          id: "dl5",
+          job_id: "j5",
+          queue: "default",
+          job_type: "TestJob",
+          payload: "{}",
+          errors: ["boom"],
+          attempts: 3,
+          first_attempted_at: None,
+          last_attempted_at: None,
+          discarded_at: now,
+          reviewed: false,
+          reviewed_by: None,
+          reviewed_at: None,
+          retry_count: 0
         }
-        match Conduit.Storage.move_to_dead_letter(store, dl) do
-          Err(e) -> Test.assert_true(false, "move_to_dead_letter errored: " ++ e)
-          Ok(_)  ->
-            match Conduit.Storage.fetch_next(store, "default") do
-              Ok(None) -> Test.assert_true(true, "")
-              _        -> Test.assert_true(false, "dead-lettered job should not be fetchable")
-            end
+      match Conduit.Storage.move_to_dead_letter(store, dl) do
+      Err(e) -> Test.assert_true(false, "move_to_dead_letter errored: " ++ e)
+      Ok(_) -> do
+        match Conduit.Storage.fetch_next(store, "default") do
+        Ok(None) -> Test.assert_true(true, "")
+        _ -> Test.assert_true(false, "dead-lettered job should not be fetchable")
         end
+      end
+      end
+    end
     end
   end
 
@@ -320,54 +434,59 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: cron_upsert then cron_load_by_id round-trips" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.cron_upsert(store, pmk_cron("daily", 0))
-        match Conduit.Storage.cron_load_by_id(store, "daily") do
-          Err(e)        -> Test.assert_true(false, "cron_load_by_id errored: " ++ e)
-          Ok(None)      -> Test.assert_true(false, "expected the cron, got None")
-          Ok(Some(c))   ->
-            Test.assert_eq_str(c.id, "daily", "id round-trips")
-            Test.assert_eq_str(c.schedule, "* * * * *", "schedule round-trips")
-            Test.assert_true(c.enabled, "enabled round-trips")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.cron_upsert(store, pmk_cron("daily", 0))
+      match Conduit.Storage.cron_load_by_id(store, "daily") do
+      Err(e) -> Test.assert_true(false, "cron_load_by_id errored: " ++ e)
+      Ok(None) -> Test.assert_true(false, "expected the cron, got None")
+      Ok(Some(c)) -> do
+        Test.assert_eq_str(c.id, "daily", "id round-trips")
+        Test.assert_eq_str(c.schedule, "* * * * *", "schedule round-trips")
+        Test.assert_true(c.enabled, "enabled round-trips")
+      end
+      end
+    end
     end
   end
 
   test "postgres: cron_upsert is idempotent on id (update, not duplicate)" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.cron_upsert(store, pmk_cron("c1", 0))
-        let base = pmk_cron("c1", 0)
-        let _ = Conduit.Storage.cron_upsert(store, { base with queue: "high" })
-        match Conduit.Storage.cron_load_by_id(store, "c1") do
-          Ok(Some(c)) -> Test.assert_eq_str(c.queue, "high", "upsert updated the queue in place")
-          _           -> Test.assert_true(false, "expected the updated cron")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.cron_upsert(store, pmk_cron("c1", 0))
+      let base = pmk_cron("c1", 0)
+      let _ = Conduit.Storage.cron_upsert(store, { base with queue: "high" })
+      match Conduit.Storage.cron_load_by_id(store, "c1") do
+      Ok(Some(c)) -> Test.assert_eq_str(c.queue, "high", "upsert updated the queue in place")
+      _ -> Test.assert_true(false, "expected the updated cron")
+      end
+    end
     end
   end
 
   test "postgres: cron_load_due returns due, excludes future and disabled" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.cron_upsert(store, pmk_cron("due", -10))
-        let _ = Conduit.Storage.cron_upsert(store, pmk_cron("future", 3600))
-        let dis = pmk_cron("disabled", -10)
-        let _ = Conduit.Storage.cron_upsert(store, { dis with enabled: false })
-        match Conduit.Storage.cron_load_due(store) do
-          Err(e)  -> Test.assert_true(false, "cron_load_due errored: " ++ e)
-          Ok(due) ->
-            Test.assert_eq_int(List.length(due), 1, "exactly one schedule is due")
-            match due do
-              Cons(c, _) -> Test.assert_eq_str(c.id, "due", "the due one is returned")
-              Nil        -> Test.assert_true(false, "expected one due schedule")
-            end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.cron_upsert(store, pmk_cron("due", -10))
+      let _ = Conduit.Storage.cron_upsert(store, pmk_cron("future", 3600))
+      let dis = pmk_cron("disabled", -10)
+      let _ = Conduit.Storage.cron_upsert(store, { dis with enabled: false })
+      match Conduit.Storage.cron_load_due(store) do
+      Err(e) -> Test.assert_true(false, "cron_load_due errored: " ++ e)
+      Ok(due) -> do
+        Test.assert_eq_int(List.length(due), 1, "exactly one schedule is due")
+        match due do
+        Cons(c, _) -> Test.assert_eq_str(c.id, "due", "the due one is returned")
+        Nil -> Test.assert_true(false, "expected one due schedule")
         end
+      end
+      end
+    end
     end
   end
 
@@ -396,62 +515,68 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: cron_job_active reflects job lifecycle" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("cj", "default", 0, 0))
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("cj", "default", 0, 0))
+      match Conduit.Storage.cron_job_active(store, "cj") do
+      Ok(true) -> do
+        let _ = Conduit.Storage.mark_completed(store, "cj")
         match Conduit.Storage.cron_job_active(store, "cj") do
-          Ok(true) ->
-            let _ = Conduit.Storage.mark_completed(store, "cj")
-            match Conduit.Storage.cron_job_active(store, "cj") do
-              Ok(false) -> Test.assert_true(true, "")
-              _         -> Test.assert_true(false, "completed job should be inactive")
-            end
-          _ -> Test.assert_true(false, "pending job should be active")
+        Ok(false) -> Test.assert_true(true, "")
+        _ -> Test.assert_true(false, "completed job should be inactive")
         end
+      end
+      _ -> Test.assert_true(false, "pending job should be active")
+      end
+    end
     end
   end
 
   test "postgres: cron_cancel_job kills a pending job" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("ck", "default", 0, 0))
-        let _ = Conduit.Storage.cron_cancel_job(store, "ck")
-        match Conduit.Storage.cron_job_active(store, "ck") do
-          Ok(false) -> Test.assert_true(true, "")
-          _         -> Test.assert_true(false, "cancelled job should be inactive")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("ck", "default", 0, 0))
+      let _ = Conduit.Storage.cron_cancel_job(store, "ck")
+      match Conduit.Storage.cron_job_active(store, "ck") do
+      Ok(false) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "cancelled job should be inactive")
+      end
+    end
     end
   end
 
   test "postgres: cron_delete removes the schedule" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.cron_upsert(store, pmk_cron("gone", 0))
-        let _ = Conduit.Storage.cron_delete(store, "gone")
-        match Conduit.Storage.cron_load_by_id(store, "gone") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "deleted cron should be gone")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.cron_upsert(store, pmk_cron("gone", 0))
+      let _ = Conduit.Storage.cron_delete(store, "gone")
+      match Conduit.Storage.cron_load_by_id(store, "gone") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "deleted cron should be gone")
+      end
+    end
     end
   end
 
   test "postgres: cron_advisory_lock acquires single-node" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        match Conduit.Storage.cron_advisory_lock(pstore(), 7326482) do
-          Ok(true) ->
-            match Conduit.Storage.cron_advisory_unlock(pstore(), 7326482) do
-              Ok(_)  -> Test.assert_true(true, "")
-              Err(e) -> Test.assert_true(false, "unlock errored: " ++ e)
-            end
-          _ -> Test.assert_true(false, "expected to acquire the advisory lock")
+    Err(_) -> ()
+    Ok(_) -> do
+      match Conduit.Storage.cron_advisory_lock(pstore(), 7326482) do
+      Ok(true) -> do
+        match Conduit.Storage.cron_advisory_unlock(pstore(), 7326482) do
+        Ok(_) -> Test.assert_true(true, "")
+        Err(e) -> Test.assert_true(false, "unlock errored: " ++ e)
         end
+      end
+      _ -> Test.assert_true(false, "expected to acquire the advisory lock")
+      end
+    end
     end
   end
 
@@ -459,82 +584,97 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: workflow_insert then workflow_load round-trips" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wf1"))
-        match Conduit.Storage.workflow_load(store, "wf1") do
-          Err(e)      -> Test.assert_true(false, "workflow_load errored: " ++ e)
-          Ok(None)    -> Test.assert_true(false, "expected the workflow, got None")
-          Ok(Some(w)) ->
-            Test.assert_eq_str(w.id, "wf1", "id round-trips")
-            Test.assert_eq_str(w.workflow_type, "TestWf", "type round-trips")
-            Test.assert_eq_str(w.status, "running", "status round-trips")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wf1"))
+      match Conduit.Storage.workflow_load(store, "wf1") do
+      Err(e) -> Test.assert_true(false, "workflow_load errored: " ++ e)
+      Ok(None) -> Test.assert_true(false, "expected the workflow, got None")
+      Ok(Some(w)) -> do
+        Test.assert_eq_str(w.id, "wf1", "id round-trips")
+        Test.assert_eq_str(w.workflow_type, "TestWf", "type round-trips")
+        Test.assert_eq_str(w.status, "running", "status round-trips")
+      end
+      end
+    end
     end
   end
 
   test "postgres: workflow_status_get returns status, None for missing" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wf2"))
-        match Conduit.Storage.workflow_status_get(store, "wf2") do
-          Ok(Some(s)) -> Test.assert_eq_str(s, "running", "status")
-          _           -> Test.assert_true(false, "expected a status")
-        end
-        match Conduit.Storage.workflow_status_get(store, "nope") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "missing workflow should be None")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wf2"))
+      match Conduit.Storage.workflow_status_get(store, "wf2") do
+      Ok(Some(s)) -> Test.assert_eq_str(s, "running", "status")
+      _ -> Test.assert_true(false, "expected a status")
+      end
+      match Conduit.Storage.workflow_status_get(store, "nope") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "missing workflow should be None")
+      end
+    end
     end
   end
 
   test "postgres: workflow_update_status sets terminal status + output" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wf3"))
-        let _ = Conduit.Storage.workflow_update_status(store, "wf3", "completed", Some("\"result\""), None)
-        match Conduit.Storage.workflow_load(store, "wf3") do
-          Ok(Some(w)) ->
-            Test.assert_eq_str(w.status, "completed", "status updated")
-            Test.assert_true(Option.is_some(w.output), "output recorded")
-            Test.assert_true(Option.is_some(w.completed_at), "completed_at set")
-          _ -> Test.assert_true(false, "expected the workflow")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wf3"))
+      let _ =
+        Conduit.Storage.workflow_update_status(
+          store,
+          "wf3",
+          "completed",
+          Some("\"result\""),
+          None
+        )
+      match Conduit.Storage.workflow_load(store, "wf3") do
+      Ok(Some(w)) -> do
+        Test.assert_eq_str(w.status, "completed", "status updated")
+        Test.assert_true(Option.is_some(w.output), "output recorded")
+        Test.assert_true(Option.is_some(w.completed_at), "completed_at set")
+      end
+      _ -> Test.assert_true(false, "expected the workflow")
+      end
+    end
     end
   end
 
   test "postgres: workflow_cancel cancels a running workflow with reason" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wf4"))
-        let _ = Conduit.Storage.workflow_cancel(store, "wf4", "user requested")
-        match Conduit.Storage.workflow_load(store, "wf4") do
-          Ok(Some(w)) ->
-            Test.assert_eq_str(w.status, "cancelled", "status cancelled")
-            Test.assert_true(Option.is_some(w.error), "cancel reason recorded")
-          _ -> Test.assert_true(false, "expected the workflow")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wf4"))
+      let _ = Conduit.Storage.workflow_cancel(store, "wf4", "user requested")
+      match Conduit.Storage.workflow_load(store, "wf4") do
+      Ok(Some(w)) -> do
+        Test.assert_eq_str(w.status, "cancelled", "status cancelled")
+        Test.assert_true(Option.is_some(w.error), "cancel reason recorded")
+      end
+      _ -> Test.assert_true(false, "expected the workflow")
+      end
+    end
     end
   end
 
   test "postgres: workflow_list_all returns inserted workflows" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("a"))
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("b"))
-        match Conduit.Storage.workflow_list_all(store) do
-          Ok(ws) -> Test.assert_eq_int(List.length(ws), 2, "two workflows listed")
-          Err(e) -> Test.assert_true(false, "workflow_list_all errored: " ++ e)
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("a"))
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("b"))
+      match Conduit.Storage.workflow_list_all(store) do
+      Ok(ws) -> Test.assert_eq_int(List.length(ws), 2, "two workflows listed")
+      Err(e) -> Test.assert_true(false, "workflow_list_all errored: " ++ e)
+      end
+    end
     end
   end
 
@@ -560,40 +700,48 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: checkpoint_load_all returns all checkpoints for a workflow" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wfd"))
-        let _ = Conduit.Storage.checkpoint_set(store, "wfd", "s1", "\"a\"", 1)
-        let _ = Conduit.Storage.checkpoint_set(store, "wfd", "s2", "\"b\"", 2)
-        match Conduit.Storage.checkpoint_load_all(store, "wfd") do
-          Ok(cps) -> Test.assert_eq_int(List.length(cps), 2, "two checkpoints")
-          Err(e)  -> Test.assert_true(false, "checkpoint_load_all errored: " ++ e)
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wfd"))
+      let _ = Conduit.Storage.checkpoint_set(store, "wfd", "s1", "\"a\"", 1)
+      let _ = Conduit.Storage.checkpoint_set(store, "wfd", "s2", "\"b\"", 2)
+      match Conduit.Storage.checkpoint_load_all(store, "wfd") do
+      Ok(cps) -> Test.assert_eq_int(List.length(cps), 2, "two checkpoints")
+      Err(e) -> Test.assert_true(false, "checkpoint_load_all errored: " ++ e)
+      end
+    end
     end
   end
 
   test "postgres: signal_insert + signal_peek + signal_mark_delivered" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wfs"))
-        match Conduit.Storage.signal_insert(store, pmk_signal("wfs", "approval")) do
-          Err(e) -> Test.assert_true(false, "signal_insert errored: " ++ e)
-          Ok(id) ->
-            Test.assert_true(id > 0, "returns a generated id")
-            match Conduit.Storage.signal_peek(store, "wfs", "approval") do
-              Ok(Some(s)) ->
-                Test.assert_eq_str(s.signal_type, "approval", "peek finds pending signal")
-                let _ = Conduit.Storage.signal_mark_delivered(store, s.id)
-                match Conduit.Storage.signal_peek(store, "wfs", "approval") do
-                  Ok(None) -> Test.assert_true(true, "delivered signal no longer pending")
-                  _        -> Test.assert_true(false, "signal should be delivered now")
-                end
-              _ -> Test.assert_true(false, "expected a pending signal")
-            end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wfs"))
+      match Conduit.Storage.signal_insert(store, pmk_signal("wfs", "approval")) do
+      Err(e) -> Test.assert_true(false, "signal_insert errored: " ++ e)
+      Ok(id) -> do
+        Test.assert_true(id > 0, "returns a generated id")
+        match Conduit.Storage.signal_peek(store, "wfs", "approval") do
+        Ok(Some(s)) -> do
+          Test.assert_eq_str(
+            s.signal_type,
+            "approval",
+            "peek finds pending signal"
+          )
+          let _ = Conduit.Storage.signal_mark_delivered(store, s.id)
+          match Conduit.Storage.signal_peek(store, "wfs", "approval") do
+          Ok(None) -> Test.assert_true(true, "delivered signal no longer pending")
+          _ -> Test.assert_true(false, "signal should be delivered now")
+          end
         end
+        _ -> Test.assert_true(false, "expected a pending signal")
+        end
+      end
+      end
+    end
     end
   end
 
@@ -601,91 +749,108 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: node_register then node_list_active finds the node" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.node_register(store, pmk_node("node-a", 0))
-        match Conduit.Storage.node_list_active(store) do
-          Err(e)    -> Test.assert_true(false, "node_list_active errored: " ++ e)
-          Ok(nodes) ->
-            Test.assert_eq_int(List.length(nodes), 1, "one active node")
-            match nodes do
-              Cons(n, _) ->
-                Test.assert_eq_str(n.id, "node-a", "id round-trips")
-                Test.assert_eq_int(n.pool_size, 4, "pool_size round-trips")
-              Nil -> Test.assert_true(false, "expected a node")
-            end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.node_register(store, pmk_node("node-a", 0))
+      match Conduit.Storage.node_list_active(store) do
+      Err(e) -> Test.assert_true(false, "node_list_active errored: " ++ e)
+      Ok(nodes) -> do
+        Test.assert_eq_int(List.length(nodes), 1, "one active node")
+        match nodes do
+        Cons(n, _) -> do
+          Test.assert_eq_str(n.id, "node-a", "id round-trips")
+          Test.assert_eq_int(n.pool_size, 4, "pool_size round-trips")
         end
+        Nil -> Test.assert_true(false, "expected a node")
+        end
+      end
+      end
+    end
     end
   end
 
   test "postgres: node_deregister removes it from the active list" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.node_register(store, pmk_node("node-b", 0))
-        let _ = Conduit.Storage.node_deregister(store, "node-b")
-        match Conduit.Storage.node_list_active(store) do
-          Ok(Nil) -> Test.assert_true(true, "")
-          Ok(_)   -> Test.assert_true(false, "deregistered node should not be active")
-          Err(e)  -> Test.assert_true(false, "node_list_active errored: " ++ e)
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.node_register(store, pmk_node("node-b", 0))
+      let _ = Conduit.Storage.node_deregister(store, "node-b")
+      match Conduit.Storage.node_list_active(store) do
+      Ok(Nil) -> Test.assert_true(true, "")
+      Ok(_) -> Test.assert_true(false, "deregistered node should not be active")
+      Err(e) -> Test.assert_true(false, "node_list_active errored: " ++ e)
+      end
+    end
     end
   end
 
   test "postgres: node_cleanup_stale stops nodes with old heartbeats" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.node_register(store, pmk_node("fresh", 0))
-        let _ = Conduit.Storage.node_register(store, pmk_node("stale", -3600))
-        match Conduit.Storage.node_cleanup_stale(store, 60) do
-          Err(e) -> Test.assert_true(false, "node_cleanup_stale errored: " ++ e)
-          Ok(n)  ->
-            Test.assert_eq_int(n, 1, "exactly one stale node stopped")
-            match Conduit.Storage.node_list_active(store) do
-              Ok(Cons(node, Nil)) -> Test.assert_eq_str(node.id, "fresh", "only the fresh node remains active")
-              _                   -> Test.assert_true(false, "expected one active node")
-            end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.node_register(store, pmk_node("fresh", 0))
+      let _ = Conduit.Storage.node_register(store, pmk_node("stale", -3600))
+      match Conduit.Storage.node_cleanup_stale(store, 60) do
+      Err(e) -> Test.assert_true(false, "node_cleanup_stale errored: " ++ e)
+      Ok(n) -> do
+        Test.assert_eq_int(n, 1, "exactly one stale node stopped")
+        match Conduit.Storage.node_list_active(store) do
+        Ok(Cons(node, Nil)) -> do
+          Test.assert_eq_str(
+            node.id,
+            "fresh",
+            "only the fresh node remains active"
+          )
         end
+        _ -> Test.assert_true(false, "expected one active node")
+        end
+      end
+      end
+    end
     end
   end
 
   test "postgres: node_reclaim_jobs resets orphaned running jobs" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let old  = DateTime.from_timestamp(Authority.must(DateTime.now()) - 3600)
-        let base = pmk_job("orphan", "default", 0, 0)
-        let stuck = { base with status: "running", started_at: Some(old), heartbeat_at: Some(old) }
-        let _ = Conduit.Storage.enqueue(store, stuck)
-        match Conduit.Storage.node_reclaim_jobs(store, 60) do
-          Err(e)  -> Test.assert_true(false, "node_reclaim_jobs errored: " ++ e)
-          Ok(ids) ->
-            Test.assert_true(List.length(ids) >= 1, "reclaimed the orphaned job")
-            match Conduit.Storage.fetch_next(store, "default") do
-              Ok(Some(job)) -> Test.assert_eq_str(job.id, "orphan", "orphan is runnable again")
-              _             -> Test.assert_true(false, "reclaimed job should be fetchable")
-            end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let old = DateTime.from_timestamp(Authority.must(DateTime.now()) - 3600)
+      let base = pmk_job("orphan", "default", 0, 0)
+      let stuck =
+        { base with status: "running", started_at: Some(old), heartbeat_at: Some(old) }
+      let _ = Conduit.Storage.enqueue(store, stuck)
+      match Conduit.Storage.node_reclaim_jobs(store, 60) do
+      Err(e) -> Test.assert_true(false, "node_reclaim_jobs errored: " ++ e)
+      Ok(ids) -> do
+        Test.assert_true(List.length(ids) >= 1, "reclaimed the orphaned job")
+        match Conduit.Storage.fetch_next(store, "default") do
+        Ok(Some(job)) -> Test.assert_eq_str(job.id, "orphan", "orphan is runnable again")
+        _ -> Test.assert_true(false, "reclaimed job should be fetchable")
         end
+      end
+      end
+    end
     end
   end
 
   test "postgres: node leader lock acquires/releases single-node" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        match Conduit.Storage.node_try_leader_lock(pstore(), 8473625) do
-          Ok(true) ->
-            match Conduit.Storage.node_release_leader_lock(pstore(), 8473625) do
-              Ok(_)  -> Test.assert_true(true, "")
-              Err(e) -> Test.assert_true(false, "release errored: " ++ e)
-            end
-          _ -> Test.assert_true(false, "expected to acquire the leader lock")
+    Err(_) -> ()
+    Ok(_) -> do
+      match Conduit.Storage.node_try_leader_lock(pstore(), 8473625) do
+      Ok(true) -> do
+        match Conduit.Storage.node_release_leader_lock(pstore(), 8473625) do
+        Ok(_) -> Test.assert_true(true, "")
+        Err(e) -> Test.assert_true(false, "release errored: " ++ e)
         end
+      end
+      _ -> Test.assert_true(false, "expected to acquire the leader lock")
+      end
+    end
     end
   end
 
@@ -721,78 +886,92 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: dashboard_queue_summary aggregates per queue" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("s1", "email", 0, 0))
-        let _ = Conduit.Storage.enqueue(store, pmk_job("s2", "email", 0, 0))
-        match Conduit.Storage.dashboard_queue_summary(store) do
-          Err(e)  -> Test.assert_true(false, "dashboard_queue_summary errored: " ++ e)
-          Ok(sum) ->
-            match sum do
-              Cons(q, _) ->
-                Test.assert_eq_str(q.queue, "email", "queue name")
-                Test.assert_eq_int(q.pending, 2, "two pending")
-              Nil -> Test.assert_true(false, "expected one queue summary")
-            end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("s1", "email", 0, 0))
+      let _ = Conduit.Storage.enqueue(store, pmk_job("s2", "email", 0, 0))
+      match Conduit.Storage.dashboard_queue_summary(store) do
+      Err(e) -> Test.assert_true(false, "dashboard_queue_summary errored: " ++ e)
+      Ok(sum) -> do
+        match sum do
+        Cons(q, _) -> do
+          Test.assert_eq_str(q.queue, "email", "queue name")
+          Test.assert_eq_int(q.pending, 2, "two pending")
         end
+        Nil -> Test.assert_true(false, "expected one queue summary")
+        end
+      end
+      end
+    end
     end
   end
 
   test "postgres: dashboard_jobs_list filters by queue and paginates" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("a1", "q1", 0, 0))
-        let _ = Conduit.Storage.enqueue(store, pmk_job("a2", "q1", 0, 0))
-        let _ = Conduit.Storage.enqueue(store, pmk_job("b1", "q2", 0, 0))
-        match Conduit.Storage.dashboard_jobs_list(store, "q1", "", 0) do
-          Ok(jobs) -> Test.assert_eq_int(List.length(jobs), 2, "two jobs in q1")
-          Err(e)   -> Test.assert_true(false, "dashboard_jobs_list errored: " ++ e)
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("a1", "q1", 0, 0))
+      let _ = Conduit.Storage.enqueue(store, pmk_job("a2", "q1", 0, 0))
+      let _ = Conduit.Storage.enqueue(store, pmk_job("b1", "q2", 0, 0))
+      match Conduit.Storage.dashboard_jobs_list(store, "q1", "", 0) do
+      Ok(jobs) -> Test.assert_eq_int(List.length(jobs), 2, "two jobs in q1")
+      Err(e) -> Test.assert_true(false, "dashboard_jobs_list errored: " ++ e)
+      end
+    end
     end
   end
 
   test "postgres: dashboard_job_by_id returns the job without claiming it" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("byid", "default", 0, 0))
-        match Conduit.Storage.dashboard_job_by_id(store, "byid") do
-          Ok(Some(j)) -> Test.assert_eq_str(j.status, "pending", "still pending (not claimed)")
-          _           -> Test.assert_true(false, "expected the job by id")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("byid", "default", 0, 0))
+      match Conduit.Storage.dashboard_job_by_id(store, "byid") do
+      Ok(Some(j)) -> Test.assert_eq_str(j.status, "pending", "still pending (not claimed)")
+      _ -> Test.assert_true(false, "expected the job by id")
+      end
+    end
     end
   end
 
   test "postgres: dashboard_crons_list returns all schedules" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.cron_upsert(store, pmk_cron("c1", 0))
-        let _ = Conduit.Storage.cron_upsert(store, pmk_cron("c2", 3600))
-        match Conduit.Storage.dashboard_crons_list(store) do
-          Ok(cs) -> Test.assert_eq_int(List.length(cs), 2, "two crons (incl. future)")
-          Err(e) -> Test.assert_true(false, "dashboard_crons_list errored: " ++ e)
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.cron_upsert(store, pmk_cron("c1", 0))
+      let _ = Conduit.Storage.cron_upsert(store, pmk_cron("c2", 3600))
+      match Conduit.Storage.dashboard_crons_list(store) do
+      Ok(cs) -> Test.assert_eq_int(List.length(cs), 2, "two crons (incl. future)")
+      Err(e) -> Test.assert_true(false, "dashboard_crons_list errored: " ++ e)
+      end
+    end
     end
   end
 
   test "postgres: dashboard_workflows_list filters by status" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("w1"))
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("w2"))
-        let _ = Conduit.Storage.workflow_update_status(store, "w2", "completed", None, None)
-        match Conduit.Storage.dashboard_workflows_list(store, "running", 0) do
-          Ok(ws) -> Test.assert_eq_int(List.length(ws), 1, "one running workflow")
-          Err(e) -> Test.assert_true(false, "dashboard_workflows_list errored: " ++ e)
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("w1"))
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("w2"))
+      let _ =
+        Conduit.Storage.workflow_update_status(
+          store,
+          "w2",
+          "completed",
+          None,
+          None
+        )
+      match Conduit.Storage.dashboard_workflows_list(store, "running", 0) do
+      Ok(ws) -> Test.assert_eq_int(List.length(ws), 1, "one running workflow")
+      Err(e) -> Test.assert_true(false, "dashboard_workflows_list errored: " ++ e)
+      end
+    end
     end
   end
 
@@ -800,69 +979,73 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: dead_letter list/load/delete round-trip" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("dj", "default", 0, 0))
-        let _ = Conduit.Storage.move_to_dead_letter(store, pmk_dl("dl1", "dj"))
-        match Conduit.Storage.dead_letter_list(store, 0) do
-          Ok(Cons(d, Nil)) -> Test.assert_eq_str(d.id, "dl1", "listed")
-          _                -> Test.assert_true(false, "expected one dead letter")
-        end
-        match Conduit.Storage.dead_letter_load(store, "dl1") do
-          Ok(Some(d)) -> Test.assert_eq_str(d.job_id, "dj", "loaded by id")
-          _           -> Test.assert_true(false, "expected to load the dead letter")
-        end
-        let _ = Conduit.Storage.dead_letter_delete(store, "dl1")
-        match Conduit.Storage.dead_letter_load(store, "dl1") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "deleted dead letter should be gone")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("dj", "default", 0, 0))
+      let _ = Conduit.Storage.move_to_dead_letter(store, pmk_dl("dl1", "dj"))
+      match Conduit.Storage.dead_letter_list(store, 0) do
+      Ok(Cons(d, Nil)) -> Test.assert_eq_str(d.id, "dl1", "listed")
+      _ -> Test.assert_true(false, "expected one dead letter")
+      end
+      match Conduit.Storage.dead_letter_load(store, "dl1") do
+      Ok(Some(d)) -> Test.assert_eq_str(d.job_id, "dj", "loaded by id")
+      _ -> Test.assert_true(false, "expected to load the dead letter")
+      end
+      let _ = Conduit.Storage.dead_letter_delete(store, "dl1")
+      match Conduit.Storage.dead_letter_load(store, "dl1") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "deleted dead letter should be gone")
+      end
+    end
     end
   end
 
   test "postgres: dead_letter_delete_all clears the table" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("d1", "default", 0, 0))
-        let _ = Conduit.Storage.enqueue(store, pmk_job("d2", "default", 0, 0))
-        let _ = Conduit.Storage.move_to_dead_letter(store, pmk_dl("x1", "d1"))
-        let _ = Conduit.Storage.move_to_dead_letter(store, pmk_dl("x2", "d2"))
-        match Conduit.Storage.dead_letter_delete_all(store) do
-          Ok(n)  -> Test.assert_eq_int(n, 2, "deleted both")
-          Err(e) -> Test.assert_true(false, "dead_letter_delete_all errored: " ++ e)
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("d1", "default", 0, 0))
+      let _ = Conduit.Storage.enqueue(store, pmk_job("d2", "default", 0, 0))
+      let _ = Conduit.Storage.move_to_dead_letter(store, pmk_dl("x1", "d1"))
+      let _ = Conduit.Storage.move_to_dead_letter(store, pmk_dl("x2", "d2"))
+      match Conduit.Storage.dead_letter_delete_all(store) do
+      Ok(n) -> Test.assert_eq_int(n, 2, "deleted both")
+      Err(e) -> Test.assert_true(false, "dead_letter_delete_all errored: " ++ e)
+      end
+    end
     end
   end
 
   test "postgres: job_retry resets a dead job to runnable" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("r1", "default", 0, 0))
-        let _ = Conduit.Storage.discard(store, "r1", "nope")
-        let _ = Conduit.Storage.job_retry(store, "r1")
-        match Conduit.Storage.fetch_next(store, "default") do
-          Ok(Some(j)) -> Test.assert_eq_str(j.id, "r1", "retried job is runnable")
-          _           -> Test.assert_true(false, "expected the retried job")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("r1", "default", 0, 0))
+      let _ = Conduit.Storage.discard(store, "r1", "nope")
+      let _ = Conduit.Storage.job_retry(store, "r1")
+      match Conduit.Storage.fetch_next(store, "default") do
+      Ok(Some(j)) -> Test.assert_eq_str(j.id, "r1", "retried job is runnable")
+      _ -> Test.assert_true(false, "expected the retried job")
+      end
+    end
     end
   end
 
   test "postgres: job_delete removes the row" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.enqueue(store, pmk_job("del", "default", 0, 0))
-        let _ = Conduit.Storage.job_delete(store, "del")
-        match Conduit.Storage.dashboard_job_by_id(store, "del") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "deleted job should be gone")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.enqueue(store, pmk_job("del", "default", 0, 0))
+      let _ = Conduit.Storage.job_delete(store, "del")
+      match Conduit.Storage.dashboard_job_by_id(store, "del") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "deleted job should be gone")
+      end
+    end
     end
   end
 
@@ -870,35 +1053,43 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: rate_limit_acquire allows up to the rate then denies" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let a1 = Conduit.Storage.rate_limit_acquire(store, "k", 2)
-        let a2 = Conduit.Storage.rate_limit_acquire(store, "k", 2)
-        let a3 = Conduit.Storage.rate_limit_acquire(store, "k", 2)
-        match (a1, a2, a3) do
-          (Ok(true), Ok(true), Ok(false)) -> Test.assert_true(true, "")
-          _ -> Test.assert_true(false, "expected allow, allow, deny within the same second")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let a1 = Conduit.Storage.rate_limit_acquire(store, "k", 2)
+      let a2 = Conduit.Storage.rate_limit_acquire(store, "k", 2)
+      let a3 = Conduit.Storage.rate_limit_acquire(store, "k", 2)
+      match (a1, a2, a3) do
+      (Ok(true), Ok(true), Ok(false)) -> Test.assert_true(true, "")
+      _ -> do
+        Test.assert_true(
+          false,
+          "expected allow, allow, deny within the same second"
+        )
+      end
+      end
+    end
     end
   end
 
   test "postgres: unique_check / unique_release" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let base = pmk_job("u1", "default", 0, 0)
-        let _ = Conduit.Storage.enqueue(store, { base with unique_key: Some("fp-1") })
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let base = pmk_job("u1", "default", 0, 0)
+      let _ = Conduit.Storage.enqueue(store, { base with unique_key: Some("fp-1") })
+      match Conduit.Storage.unique_check(store, "fp-1") do
+      Ok(true) -> do
+        let _ = Conduit.Storage.unique_release(store, "u1")
         match Conduit.Storage.unique_check(store, "fp-1") do
-          Ok(true) ->
-            let _ = Conduit.Storage.unique_release(store, "u1")
-            match Conduit.Storage.unique_check(store, "fp-1") do
-              Ok(false) -> Test.assert_true(true, "")
-              _         -> Test.assert_true(false, "released key should be free")
-            end
-          _ -> Test.assert_true(false, "active unique key should be taken")
+        Ok(false) -> Test.assert_true(true, "")
+        _ -> Test.assert_true(false, "released key should be free")
         end
+      end
+      _ -> Test.assert_true(false, "active unique key should be taken")
+      end
+    end
     end
   end
 
@@ -906,25 +1097,26 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: event_append + load + count + load_up_to" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wfe"))
-        let _ = Conduit.Storage.event_append(store, "wfe", 0, "checkpoint", "{\"v\":1}")
-        let _ = Conduit.Storage.event_append(store, "wfe", 1, "checkpoint", "{\"v\":2}")
-        let _ = Conduit.Storage.event_append(store, "wfe", 2, "checkpoint", "{\"v\":3}")
-        match Conduit.Storage.event_count(store, "wfe") do
-          Ok(n)  -> Test.assert_eq_int(n, 3, "three events")
-          Err(e) -> Test.assert_true(false, "event_count errored: " ++ e)
-        end
-        match Conduit.Storage.event_load_all(store, "wfe") do
-          Ok(evs) -> Test.assert_eq_int(List.length(evs), 3, "loaded all three")
-          Err(e)  -> Test.assert_true(false, "event_load_all errored: " ++ e)
-        end
-        match Conduit.Storage.event_load_up_to(store, "wfe", 1) do
-          Ok(evs) -> Test.assert_eq_int(List.length(evs), 2, "loaded up to sequence 1")
-          Err(e)  -> Test.assert_true(false, "event_load_up_to errored: " ++ e)
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let _ = Conduit.Storage.workflow_insert(store, pmk_workflow("wfe"))
+      let _ = Conduit.Storage.event_append(store, "wfe", 0, "checkpoint", "{\"v\":1}")
+      let _ = Conduit.Storage.event_append(store, "wfe", 1, "checkpoint", "{\"v\":2}")
+      let _ = Conduit.Storage.event_append(store, "wfe", 2, "checkpoint", "{\"v\":3}")
+      match Conduit.Storage.event_count(store, "wfe") do
+      Ok(n) -> Test.assert_eq_int(n, 3, "three events")
+      Err(e) -> Test.assert_true(false, "event_count errored: " ++ e)
+      end
+      match Conduit.Storage.event_load_all(store, "wfe") do
+      Ok(evs) -> Test.assert_eq_int(List.length(evs), 3, "loaded all three")
+      Err(e) -> Test.assert_true(false, "event_load_all errored: " ++ e)
+      end
+      match Conduit.Storage.event_load_up_to(store, "wfe", 1) do
+      Ok(evs) -> Test.assert_eq_int(List.length(evs), 2, "loaded up to sequence 1")
+      Err(e) -> Test.assert_true(false, "event_load_up_to errored: " ++ e)
+      end
+    end
     end
   end
 
@@ -932,81 +1124,121 @@ mod ConduitPostgresLiveTest do
 
   test "postgres: prune_jobs removes completed jobs past the cutoff" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let j = pmk_job("prj1", "default", 0, 0)
-        let _ = Conduit.Storage.enqueue(store, j)
-        let _ = Conduit.Storage.mark_running(store, "prj1", "w1")
-        let _ = Conduit.Storage.mark_completed(store, "prj1")
-        match Conduit.Storage.prune_jobs(store, Authority.must(DateTime.now()) + 1, 100) do
-          Ok(n)  -> Test.assert_eq_int(n, 1, "one completed job pruned")
-          Err(e) -> Test.assert_true(false, "prune_jobs errored: " ++ e)
-        end
-        match Conduit.Storage.dashboard_job_by_id(store, "prj1") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "pruned job should be gone")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let j = pmk_job("prj1", "default", 0, 0)
+      let _ = Conduit.Storage.enqueue(store, j)
+      let _ = Conduit.Storage.mark_running(store, "prj1", "w1")
+      let _ = Conduit.Storage.mark_completed(store, "prj1")
+      match Conduit.Storage.prune_jobs(store, Authority.must(DateTime.now()) + 1, 100) do
+      Ok(n) -> Test.assert_eq_int(n, 1, "one completed job pruned")
+      Err(e) -> Test.assert_true(false, "prune_jobs errored: " ++ e)
+      end
+      match Conduit.Storage.dashboard_job_by_id(store, "prj1") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "pruned job should be gone")
+      end
+    end
     end
   end
 
   test "postgres: prune_jobs does not remove jobs before the cutoff" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let j = pmk_job("prj2", "default", 0, 0)
-        let _ = Conduit.Storage.enqueue(store, j)
-        let _ = Conduit.Storage.mark_running(store, "prj2", "w2")
-        let _ = Conduit.Storage.mark_completed(store, "prj2")
-        match Conduit.Storage.prune_jobs(store, Authority.must(DateTime.now()) - 3600, 100) do
-          Ok(n)  -> Test.assert_eq_int(n, 0, "zero jobs pruned (not past cutoff)")
-          Err(e) -> Test.assert_true(false, "prune_jobs errored: " ++ e)
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let j = pmk_job("prj2", "default", 0, 0)
+      let _ = Conduit.Storage.enqueue(store, j)
+      let _ = Conduit.Storage.mark_running(store, "prj2", "w2")
+      let _ = Conduit.Storage.mark_completed(store, "prj2")
+      match Conduit.Storage.prune_jobs(
+        store,
+        Authority.must(DateTime.now()) - 3600,
+        100
+      ) do
+      Ok(n) -> Test.assert_eq_int(n, 0, "zero jobs pruned (not past cutoff)")
+      Err(e) -> Test.assert_true(false, "prune_jobs errored: " ++ e)
+      end
+    end
     end
   end
 
   test "postgres: prune_dead_letters removes old dead letters" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let j = pmk_job("prdl1", "default", 0, 0)
-        let _ = Conduit.Storage.enqueue(store, j)
-        let _ = Conduit.Storage.mark_running(store, "prdl1", "w3")
-        let dl : Conduit.DeadLetter = {
-          id: "dl-1", job_id: "prdl1", queue: "default", job_type: "TestJob",
-          payload: "{}", errors: Cons("boom", Nil), attempts: 1,
-          first_attempted_at: None, last_attempted_at: None,
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let j = pmk_job("prdl1", "default", 0, 0)
+      let _ = Conduit.Storage.enqueue(store, j)
+      let _ = Conduit.Storage.mark_running(store, "prdl1", "w3")
+      let dl : Conduit.DeadLetter =
+        {
+          id: "dl-1",
+          job_id: "prdl1",
+          queue: "default",
+          job_type: "TestJob",
+          payload: "{}",
+          errors: ["boom"],
+          attempts: 1,
+          first_attempted_at: None,
+          last_attempted_at: None,
           discarded_at: DateTime.from_timestamp(Authority.must(DateTime.now())),
-          reviewed: false, reviewed_by: None, reviewed_at: None, retry_count: 0
+          reviewed: false,
+          reviewed_by: None,
+          reviewed_at: None,
+          retry_count: 0
         }
-        let _ = Conduit.Storage.move_to_dead_letter(store, dl)
-        match Conduit.Storage.prune_dead_letters(store, Authority.must(DateTime.now()) + 1, 100) do
-          Ok(n)  -> Test.assert_eq_int(n, 1, "one dead letter pruned")
-          Err(e) -> Test.assert_true(false, "prune_dead_letters errored: " ++ e)
-        end
+      let _ = Conduit.Storage.move_to_dead_letter(store, dl)
+      match Conduit.Storage.prune_dead_letters(
+        store,
+        Authority.must(DateTime.now()) + 1,
+        100
+      ) do
+      Ok(n) -> Test.assert_eq_int(n, 1, "one dead letter pruned")
+      Err(e) -> Test.assert_true(false, "prune_dead_letters errored: " ++ e)
+      end
+    end
     end
   end
 
   test "postgres: prune_workflows removes terminal workflows and child rows" do
     match psetup() do
-      Err(_) -> ()
-      Ok(_)  ->
-        let store = pstore()
-        let wf = pmk_workflow("prwf1")
-        let _ = Conduit.Storage.workflow_insert(store, wf)
-        let _ = Conduit.Storage.workflow_update_status(store, "prwf1", "completed", Some("{}"), None)
-        let _ = Conduit.Storage.checkpoint_set(store, "prwf1", "step1", "42", 10)
-        let _ = Conduit.Storage.event_append(store, "prwf1", 0, "checkpoint", "{\"v\":1}")
-        match Conduit.Storage.prune_workflows(store, Authority.must(DateTime.now()) + 1, 100) do
-          Ok(n)  -> Test.assert_eq_int(n, 1, "one workflow pruned")
-          Err(e) -> Test.assert_true(false, "prune_workflows errored: " ++ e)
-        end
-        match Conduit.Storage.workflow_load(store, "prwf1") do
-          Ok(None) -> Test.assert_true(true, "")
-          _        -> Test.assert_true(false, "pruned workflow should be gone")
-        end
+    Err(_) -> ()
+    Ok(_) -> do
+      let store = pstore()
+      let wf = pmk_workflow("prwf1")
+      let _ = Conduit.Storage.workflow_insert(store, wf)
+      let _ =
+        Conduit.Storage.workflow_update_status(
+          store,
+          "prwf1",
+          "completed",
+          Some("{}"),
+          None
+        )
+      let _ = Conduit.Storage.checkpoint_set(store, "prwf1", "step1", "42", 10)
+      let _ =
+        Conduit.Storage.event_append(
+          store,
+          "prwf1",
+          0,
+          "checkpoint",
+          "{\"v\":1}"
+        )
+      match Conduit.Storage.prune_workflows(
+        store,
+        Authority.must(DateTime.now()) + 1,
+        100
+      ) do
+      Ok(n) -> Test.assert_eq_int(n, 1, "one workflow pruned")
+      Err(e) -> Test.assert_true(false, "prune_workflows errored: " ++ e)
+      end
+      match Conduit.Storage.workflow_load(store, "prwf1") do
+      Ok(None) -> Test.assert_true(true, "")
+      _ -> Test.assert_true(false, "pruned workflow should be gone")
+      end
+    end
     end
   end
 
