@@ -5,6 +5,9 @@ mod ConduitTest do
   needs IO.NetConnect
   needs IO.Process
   needs IO.Random
+  -- The test build charges every test module's calls to this entry module,
+  -- so it needs IO.Spawn for the Task.async in test_postgres_live.march.
+  needs IO.Spawn
   use Test
   use Conduit
 

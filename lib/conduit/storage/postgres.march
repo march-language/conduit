@@ -124,8 +124,29 @@ mod Conduit.Storage.Postgres do
         -- a hang. Pinning the type gives the update the canonical PoolConfig layout.
         let base_cfg : Pool.PoolConfig = Pool.default_pool_config(pconn_config(self))
         let pool = Pool.start({ base_cfg with min_size: 0 })
-        let _ = Vault.set(tbl, key, pool)
-        pool
+        ppublish_pool(tbl, key, pool)
+    end
+  end
+
+  -- Store a freshly started pool under `key`, or adopt the one already there.
+  -- Two first callers can both miss the get in pget_or_start_pool and both
+  -- start a pool; only one put_new wins. The loser returns the winner's pool
+  -- and stops its own, which nobody else has seen: Pool.shutdown closes its
+  -- idle connections (none, with min_size 0) and Actor.stop lets the actor
+  -- work off its queue and exit, so no pool actor leaks.
+  pfn ppublish_pool(tbl : Vault(Pid(PoolState)), key : String, pool : Pid(PoolState)) do
+    if Vault.put_new(tbl, key, pool) do
+      pool
+    else
+      match Vault.get(tbl, key) do
+        Some(winner) ->
+          let _ = Pool.shutdown(pool)
+          let _ = Actor.stop(pool, 1000)
+          winner
+        -- The winner's entry is gone again (nothing drops pool entries
+        -- today): try to publish ours once more.
+        None -> ppublish_pool(tbl, key, pool)
+      end
     end
   end
 
@@ -188,10 +209,7 @@ mod Conduit.Storage.Postgres do
       None    ->
         match Connection.connect(pconn_config(self)) do
           Err(e)   -> Err("lock connect: " ++ e)
-          Ok(raw)  ->
-            let conn = Db.from_postgres(raw)
-            Vault.set(tbl, key, conn)
-            Ok(conn)
+          Ok(raw)  -> Ok(ppublish_lock_conn(tbl, key, Db.from_postgres(raw)))
         end
     end
     match conn_res do
@@ -200,11 +218,64 @@ mod Conduit.Storage.Postgres do
         let result = f(conn)
         match result do
           Err(_) ->
+            pdrop_lock_conn_if_current(tbl, key, conn)
             let _ = Db.close(conn)
-            let _ = Vault.drop(tbl, key)
             result
           Ok(_) -> result
         end
+    end
+  end
+
+  -- Store a freshly opened lock connection under `key`, or adopt the one
+  -- already there. Two callers can both miss the get in pwith_lock_conn and
+  -- both connect; only one put_new wins. The loser closes its own connection
+  -- before anything runs on it, so no advisory lock can end up held on an
+  -- orphaned session.
+  pfn ppublish_lock_conn(tbl : Vault(DbConn), key : String, conn : DbConn) : DbConn do
+    if Vault.put_new(tbl, key, conn) do
+      conn
+    else
+      match Vault.get(tbl, key) do
+        Some(winner) ->
+          let _ = Db.close(conn)
+          winner
+        -- The winner's entry was dropped again (its first use failed): try
+        -- to publish ours once more.
+        None -> ppublish_lock_conn(tbl, key, conn)
+      end
+    end
+  end
+
+  -- Drop `key` only while it still holds `conn`. Another caller may already
+  -- have dropped this broken connection and stored a fresh one; dropping that
+  -- would orphan a live session, and any advisory lock taken on it would stay
+  -- held until the connection died. Writers only add with put_new, which
+  -- cannot replace a present entry, so while `key` holds `conn` no new
+  -- connection can be stored between this get and the drop. (Vault has no
+  -- compare-and-delete, so one window is left: two callers failing on the
+  -- same connection at once can both pass the get, and if a third stores a
+  -- fresh connection between their drops, the second drop removes it. That
+  -- needs two tasks using one lock id at once; conduit runs one task per id.)
+  pfn pdrop_lock_conn_if_current(tbl : Vault(DbConn), key : String, conn : DbConn) : Unit do
+    match Vault.get(tbl, key) do
+      Some(cur) ->
+        if psame_session(cur, conn) do
+          let _ = Vault.drop(tbl, key)
+          ()
+        else
+          ()
+        end
+      None -> ()
+    end
+  end
+
+  -- Two Postgres connections are the same session iff the server gave them
+  -- the same backend pid and cancel key (BackendKeyData). The socket fd is no
+  -- identity: the OS reuses it as soon as a connection is closed.
+  pfn psame_session(a : DbConn, b : DbConn) : Bool do
+    match (a, b) do
+      (PostgresConn(x), PostgresConn(y)) -> x.pid == y.pid && x.secret_key == y.secret_key
+      _ -> false
     end
   end
 

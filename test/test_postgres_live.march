@@ -12,6 +12,7 @@ mod ConduitPostgresLiveTest do
   needs IO.Process
   needs IO.NetConnect
   needs IO.Random
+  needs IO.Spawn
 
   use Test
   use Conduit
@@ -150,6 +151,35 @@ mod ConduitPostgresLiveTest do
           Ok(Some(job)) ->
             Test.assert_eq_str(job.id, "d1", "direct: id round-trips")
             Test.assert_eq_str(job.status, "running", "direct: claimed as running")
+        end
+    end
+  end
+
+  -- Concurrent first use of a database signature: every task misses the pool
+  -- table and starts a pool, but only one may be published (put_new); the
+  -- others must adopt it and still succeed. "localhost" gives a signature no
+  -- other test uses, so the pool table has no entry for it yet. Whether the
+  -- tasks really overlap is up to the scheduler, so this pins that the race
+  -- paths stay correct rather than proving the race happened.
+  test "postgres: concurrent first callers of one signature all get a working pool" do
+    match psetup() do
+      Err(_) -> ()
+      Ok(_)  ->
+        let store = Conduit.Storage.Postgres.new("localhost", 5432, puser(), "conduit_test", None)
+        let tasks = List.map(List.range(0, 8), fn _ ->
+          Authority.must(Task.async(fn () -> Conduit.Storage.fetch_next(store, "pool-race"))))
+        let results = List.map(tasks, fn t -> Task.await(t))
+        let ok = List.all(results, fn r ->
+          match r do
+            Ok(Ok(None)) -> true
+            _            -> false
+          end)
+        Test.assert_true(ok, "every concurrent first caller gets a working pool")
+        let key = "localhost:5432/conduit_test@" ++ puser()
+        let found : Option(Vault(Pid(PoolState))) = Authority.must(Vault.whereis("conduit_pg_pools"))
+        match found do
+          None      -> Test.assert_true(false, "pool table exists after first use")
+          Some(tbl) -> Test.assert_true(Vault.has(tbl, key), "one pool is published for the signature")
         end
     end
   end
