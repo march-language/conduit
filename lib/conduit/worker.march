@@ -19,6 +19,7 @@ mod Conduit.Worker do
   needs IO.Spawn
   needs IO.Clock
   needs IO.Mut
+  needs IO.Random
 
   doc """
   Start `count` worker tasks for the given queue, plus one stale-rescue task.
