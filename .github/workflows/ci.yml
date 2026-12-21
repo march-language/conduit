@@ -17,11 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Pinned to a March release; keep it in step with .march-version.
+      # Pinned to a March nightly (depot 0.9.0 needs typed Actor.call, which is
+      # newer than v0.10.0); keep it in step with .march-version.
       - name: Set up March
         uses: march-language/setup-march@main
         with:
-          march-version: v0.10.0
+          march-version: nightly-20261221
 
       # setup-march builds into ~/.local/march, but forge looks for the
       # .march-version pin under ~/.march/versions and, finding nothing,
